@@ -12,6 +12,7 @@
 
 #include "includes.h"
 #include <sys/stat.h>
+#include <fcntl.h>
 
 #include "common.h"
 #include "config.h"
@@ -1842,6 +1843,11 @@ static void wpa_config_write_identity(FILE *f, struct wpa_dev_ik *dev_ik)
 #endif /* CONFIG_NO_CONFIG_WRITE */
 
 
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || \
+	defined(__APPLE__) || defined(__OpenBSD__)
+#define WPAS_CONFIG_USE_OPEN
+#endif
+
 int wpa_config_write(const char *name, struct wpa_config *config)
 {
 #ifndef CONFIG_NO_CONFIG_WRITE
@@ -1857,7 +1863,11 @@ int wpa_config_write(const char *name, struct wpa_config *config)
 	size_t tmp_len, prefix_len, suffix_len;
 	char *tmp_name;
 	struct stat file_stat;
+#ifdef WPAS_CONFIG_USE_OPEN
+	int fd;
+#else /* WPAS_CONFIG_USE_OPEN */
 	mode_t prev;
+#endif /* WPAS_CONFIG_USE_OPEN */
 	u8 suffix[8];
 
 	if (!name) {
@@ -1880,9 +1890,20 @@ int wpa_config_write(const char *name, struct wpa_config *config)
 			 suffix, sizeof(suffix));
 	name = tmp_name;
 
+#ifdef WPAS_CONFIG_USE_OPEN
+	fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
+		  S_IRUSR | S_IWUSR);
+	if (fd < 0) {
+		wpa_printf(MSG_DEBUG, "Failed to create '%s'", name);
+		os_free(tmp_name);
+		return -1;
+	}
+	f = fdopen(fd, "w");
+#else /* WPAS_CONFIG_USE_OPEN */
 	prev = umask(S_IRWXG | S_IRWXO);
 	f = fopen(name, "w");
 	umask(prev);
+#endif /* WPAS_CONFIG_USE_OPEN */
 	if (f == NULL) {
 		wpa_printf(MSG_DEBUG, "Failed to open '%s' for writing", name);
 		os_free(tmp_name);
