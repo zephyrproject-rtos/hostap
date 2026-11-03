@@ -3469,6 +3469,83 @@ out:
 	return ret;
 }
 
+#ifdef CONFIG_WNM
+/* WNM-Sleep Mode outcome reporting.
+ *
+ * The supplicant calls wnm_oper once the AP's WNM-Sleep Mode Response has been
+ * processed. The driver only reports the outcome, as NET_EVENT_WIFI_WNM_SLEEP
+ * on the interface: whoever requested WNM-Sleep configures power save and
+ * extended sleep, both on entry and on exit.
+ */
+static void wnm_sleep_notify(struct zep_drv_if_ctx *if_ctx,
+			     enum wifi_wnm_sleep_result result, u16 intval)
+{
+	struct wifi_wnm_sleep_info info = {
+		.result = result,
+		.interval = intval,
+	};
+
+	wifi_mgmt_raise_wnm_sleep_event(if_ctx->iface, &info);
+}
+
+static int wpa_drv_zep_wnm_oper(void *priv, enum wnm_oper oper, const u8 *peer,
+				u8 *buf, u16 *buf_len)
+{
+	struct zep_drv_if_ctx *if_ctx = priv;
+
+	if (!if_ctx || !if_ctx->iface) {
+		wpa_printf(MSG_ERROR, "%s: Invalid handle", __func__);
+		return -1;
+	}
+
+	switch (oper) {
+	case WNM_SLEEP_ENTER_CONFIRM: {
+		u16 intval = 0;
+
+		/* buf holds the WNM Sleep Interval granted by the AP, in DTIM
+		 * intervals, from the WNM-Sleep Mode element the supplicant
+		 * acted on (little endian).
+		 */
+		if (buf && buf_len && *buf_len >= 2) {
+			intval = WPA_GET_LE16(buf);
+		}
+
+		wpa_printf(MSG_DEBUG,
+			   "%s: WNM-Sleep accepted by " MACSTR " - interval %u DTIMs",
+			   __func__, MAC2STR(peer), intval);
+		wnm_sleep_notify(if_ctx, WIFI_WNM_SLEEP_ENTER_CONFIRM, intval);
+		return 0;
+	}
+
+	case WNM_SLEEP_ENTER_FAIL:
+	case WNM_SLEEP_EXIT_FAIL:
+		wpa_printf(MSG_DEBUG, "%s: WNM-Sleep %s rejected by " MACSTR,
+			   __func__,
+			   oper == WNM_SLEEP_ENTER_FAIL ? "enter" : "exit",
+			   MAC2STR(peer));
+		wnm_sleep_notify(if_ctx, oper == WNM_SLEEP_ENTER_FAIL ?
+				 WIFI_WNM_SLEEP_ENTER_FAIL :
+				 WIFI_WNM_SLEEP_EXIT_FAIL, 0);
+		return 0;
+
+	case WNM_SLEEP_EXIT_CONFIRM:
+		/* Extended sleep and power save are undone by whoever requested
+		 * the exit, before it sends the Request.
+		 */
+		wpa_printf(MSG_DEBUG, "%s: WNM-Sleep exit confirmed by " MACSTR,
+			   __func__, MAC2STR(peer));
+		wnm_sleep_notify(if_ctx, WIFI_WNM_SLEEP_EXIT_CONFIRM, 0);
+		return 0;
+
+	default:
+		/* TFS is not negotiated here. */
+		wpa_printf(MSG_DEBUG, "%s: WNM oper %d not handled", __func__,
+			   oper);
+		return -1;
+	}
+}
+#endif /* CONFIG_WNM */
+
 void wpa_drv_zep_send_action_cancel_wait(void *priv)
 {
 	struct zep_drv_if_ctx *if_ctx = NULL;
@@ -3584,4 +3661,7 @@ const struct wpa_driver_ops wpa_driver_zep_ops = {
 	.probe_req_report = wpa_drv_zep_probe_req_report,
 	.send_action_cancel_wait = wpa_drv_zep_send_action_cancel_wait,
 	.set_p2p_powersave = wpa_drv_zep_set_p2p_powersave,
+#ifdef CONFIG_WNM
+	.wnm_oper = wpa_drv_zep_wnm_oper,
+#endif
 };
