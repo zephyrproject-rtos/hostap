@@ -2622,6 +2622,13 @@ out:
 	return ret;
 }
 
+static const u8 *wpa_drv_zep_get_mac_addr(void *priv)
+{
+	struct zep_drv_if_ctx *if_ctx = priv;
+
+	return net_if_get_link_addr(if_ctx->iface)->addr;
+}
+
 #ifdef CONFIG_NAN
 static int wpa_drv_zep_nan_start(void *priv,
 				 const struct nan_cluster_config *conf)
@@ -3535,6 +3542,7 @@ const struct wpa_driver_ops wpa_driver_zep_ops = {
 	.get_conn_info = wpa_drv_zep_get_conn_info,
 	.set_country = wpa_drv_zep_set_country,
 	.get_country = wpa_drv_zep_get_country,
+	.get_mac_addr = wpa_drv_zep_get_mac_addr,
 #ifdef CONFIG_NAN
 	.nan_start = wpa_drv_zep_nan_start,
 	.nan_change_config = wpa_drv_zep_nan_change_config,
