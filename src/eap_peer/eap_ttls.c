@@ -950,7 +950,9 @@ static int eap_ttls_parse_attr_eap(const u8 *dpos, size_t dlen,
 			return -1;
 		}
 		parse->eap_len = dlen;
-	} else {
+	} else if (dlen > 0) {
+		/* Do not call realloc() with size 0: it may free the buffer
+		 * and return NULL. */
 		u8 *neweap = os_realloc(parse->eapdata, parse->eap_len + dlen);
 		if (neweap == NULL) {
 			wpa_printf(MSG_WARNING, "EAP-TTLS: Failed to allocate "

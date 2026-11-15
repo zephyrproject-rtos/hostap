@@ -246,7 +246,9 @@ static int eap_ttls_avp_parse(struct wpabuf *buf, struct eap_ttls_avp *parse)
 					goto fail;
 				}
 				parse->eap_len = dlen;
-			} else {
+			} else if (dlen > 0) {
+				/* Do not call realloc() with size 0: it may
+				 * free the buffer and return NULL. */
 				u8 *neweap = os_realloc(parse->eap,
 							parse->eap_len + dlen);
 				if (neweap == NULL) {
