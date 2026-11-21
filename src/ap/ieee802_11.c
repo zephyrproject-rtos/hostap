@@ -601,6 +601,18 @@ static bool in_mac_addr_list(const u8 *list, unsigned int num, const u8 *addr)
 }
 
 
+static void remove_from_mac_addr_list(u8 *list, unsigned int num,
+				      const u8 *addr)
+{
+	unsigned int i;
+
+	for (i = 0; list && i < num; i++) {
+		if (ether_addr_equal(&list[i * ETH_ALEN], addr))
+			os_memset(&list[i * ETH_ALEN], 0, ETH_ALEN);
+	}
+}
+
+
 static struct sae_password_entry *
 sae_password_find_pw(struct hostapd_data *hapd, struct sta_info *sta)
 {
@@ -706,7 +718,7 @@ static void sae_password_track_success(struct hostapd_data *hapd,
 static bool sae_password_track_fail(struct hostapd_data *hapd,
 				    struct sta_info *sta)
 {
-	struct sae_password_entry *pw;
+	struct sae_password_entry *pw, *tmp;
 
 	if (!hapd->conf->sae_track_password)
 		return false;
@@ -715,10 +727,22 @@ static bool sae_password_track_fail(struct hostapd_data *hapd,
 	if (!pw)
 		return false;
 
+	/* The STA may have been given another password after it used this one,
+	 * so do not select this one for it based on the earlier success
+	 * anymore. */
+	remove_from_mac_addr_list(pw->success_mac, pw->num_success_mac,
+				  sta->addr);
+
+	/* What is tracked for the STA changes here, so select the password
+	 * for its next attempt again instead of reusing the PWE of this one.
+	 */
+	if (sta->sae && sta->sae->tmp)
+		sta->sae->tmp->try_other_password = 1;
+
 	if (in_mac_addr_list(pw->fail_mac,
 			     pw->num_fail_mac,
 			     sta->addr))
-		return is_other_sae_password(hapd, sta, pw);
+		goto out;
 
 	if (!pw->fail_mac) {
 		pw->fail_mac = os_zalloc(hapd->conf->sae_track_password *
@@ -732,7 +756,18 @@ static bool sae_password_track_fail(struct hostapd_data *hapd,
 		  ETH_ALEN);
 	pw->next_fail_mac = (pw->next_fail_mac + 1) % pw->num_fail_mac;
 
-	return is_other_sae_password(hapd, sta, pw);
+out:
+	if (is_other_sae_password(hapd, sta, pw))
+		return true;
+
+	/* No password is left to try for the STA. Forget its failures so that
+	 * all passwords are tried again from its next attempt on, e.g., after
+	 * a mistyped password was corrected. */
+	for (tmp = hapd->conf->sae_passwords; tmp; tmp = tmp->next)
+		remove_from_mac_addr_list(tmp->fail_mac, tmp->num_fail_mac,
+					  sta->addr);
+
+	return false;
 }
 
 
