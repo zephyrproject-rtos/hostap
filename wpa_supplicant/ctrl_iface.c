@@ -6495,6 +6495,12 @@ static int p2p_ctrl_connect(struct wpa_supplicant *wpa_s, char *cmd,
 			wpa_s->global->p2p_init_wpa_s->ifname);
 		wpa_s = wpa_s->global->p2p_init_wpa_s;
 	}
+	if (wpa_s->wpa_state == WPA_INTERFACE_DISABLED ||
+	    wpa_s->global->p2p_disabled) {
+		wpa_dbg(wpa_s, MSG_INFO,
+			"Reject P2P_CONNECT since P2P is not started");
+		return -1;
+	}
 
 	/* <addr> <"pbc" | "pin" | "pair" | PIN> [label|display|keypad|p2ps]
 	 * [persistent|persistent=<network id>]
