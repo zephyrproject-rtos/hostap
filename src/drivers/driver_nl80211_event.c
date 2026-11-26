@@ -2598,7 +2598,7 @@ static void nl80211_pmksa_candidate_event(struct wpa_driver_nl80211_data *drv,
 }
 
 
-static void nl80211_client_probe_event(struct wpa_driver_nl80211_data *drv,
+static void nl80211_client_probe_event(struct i802_bss *bss,
 				       struct nlattr **tb)
 {
 	union wpa_event_data data;
@@ -2619,7 +2619,7 @@ static void nl80211_client_probe_event(struct wpa_driver_nl80211_data *drv,
 
 	os_memset(&data, 0, sizeof(data));
 	os_memcpy(data.client_poll.addr, addr, ETH_ALEN);
-	wpa_supplicant_event(drv->ctx, EVENT_DRIVER_CLIENT_POLL_OK, &data);
+	wpa_supplicant_event(bss->ctx, EVENT_DRIVER_CLIENT_POLL_OK, &data);
 }
 
 
@@ -5085,7 +5085,7 @@ static void do_process_drv_event(struct i802_bss *bss, int cmd,
 		nl80211_pmksa_candidate_event(drv, tb);
 		break;
 	case NL80211_CMD_PROBE_CLIENT:
-		nl80211_client_probe_event(drv, tb);
+		nl80211_client_probe_event(bss, tb);
 		break;
 	case NL80211_CMD_TDLS_OPER:
 		nl80211_tdls_oper_event(drv, tb);

@@ -2696,6 +2696,18 @@ void wpa_supplicant_event(void *ctx, enum wpa_event_type event,
 					data->eapol_tx_status.link_id);
 		break;
 	case EVENT_DRIVER_CLIENT_POLL_OK:
+#ifdef CONFIG_IEEE80211BE
+		if (hapd->conf->mld_ap &&
+		    !ap_get_sta(hapd, data->client_poll.addr)) {
+			struct hostapd_data *p_hapd;
+
+			p_hapd = hostapd_find_by_sta(hapd->iface,
+						     data->client_poll.addr,
+						     false, NULL);
+			if (p_hapd)
+				hapd = p_hapd;
+		}
+#endif /* CONFIG_IEEE80211BE */
 		hostapd_client_poll_ok(hapd, data->client_poll.addr);
 		break;
 	case EVENT_RX_FROM_UNKNOWN:
