@@ -2331,8 +2331,9 @@ static int match_dn_field(const X509 *cert, int nid, const char *field,
 		}
 		if (!ret) {
 			wpa_printf(MSG_ERROR,
-				   "OpenSSL: Failed to match %s '%s' with certificate DN field value '%s'",
-				   field, value, ASN1_STRING_get0_data(cn));
+				   "OpenSSL: Failed to match %s '%s' with certificate DN field value '%.*s'",
+				   field, value, ASN1_STRING_length(cn),
+				   ASN1_STRING_get0_data(cn));
 		}
 		break;
 	}
