@@ -61,7 +61,7 @@ xml_node_t * get_node_uri(struct xml_node_ctx *ctx, xml_node_t *root,
 
 
 static xml_node_t * get_node_iter(struct xml_node_ctx *ctx,
-				  xml_node_t *root, const char *path)
+				  xml_node_t *root, char *path)
 {
 	char *end;
 	xml_node_t *node;
