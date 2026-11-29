@@ -985,11 +985,28 @@ static int wpas_add_beacon_rep(struct wpa_supplicant *wpa_s,
 
 	do {
 		int ret;
+		const u8 *prev = pos;
+		size_t prev_len = ies_len;
+		size_t prev_wpa_buf_len = *wpa_buf ? wpabuf_len(*wpa_buf) : 0;
 
 		ret = wpas_add_beacon_rep_elem(data, bss, wpa_buf, &rep,
 					       &pos, &ies_len, idx++);
 		if (ret)
 			return ret;
+
+		/* Stop if no more progress can be made in reporting elements */
+		if ((prev >= pos || prev_len >= ies_len) &&
+		    (prev_wpa_buf_len ==
+		     (*wpa_buf ? wpabuf_len(*wpa_buf) : 0))) {
+			wpa_printf(MSG_DEBUG,
+				   "RRM: Could not make progress with beacon report - stop");
+			break;
+		}
+		if (*wpa_buf && wpabuf_len(*wpa_buf) > 2000) {
+			wpa_printf(MSG_DEBUG,
+				   "RRM: Beacon report would not fit in a frame - stop");
+			break;
+		}
 	} while (data->report_detail != BEACON_REPORT_DETAIL_NONE &&
 		 ies_len >= 2);
 
