@@ -858,8 +858,11 @@ static int wpas_beacon_rep_add_frame_body(struct bitfield *eids,
 			u8 elen = ies[1];
 
 			if (2 + elen > buf + buf_len - pos ||
-			    2 + elen > rem_len)
+			    2 + elen > rem_len) {
+				ies_len -= 2 + ies[1];
+				ies += 2 + ies[1];
 				break;
+			}
 
 			*pos++ = ies[0];
 			*pos++ = elen;
