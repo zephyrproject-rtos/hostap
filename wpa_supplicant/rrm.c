@@ -850,7 +850,7 @@ static int wpas_beacon_rep_add_frame_body(struct bitfield *eids,
 	 * the other and stop once there is no more room in the measurement
 	 * element.
 	 */
-	while (ies_len > 2 && 2U + ies[1] <= ies_len && rem_len > 0) {
+	while (ies_len >= 2 && 2U + ies[1] <= ies_len && rem_len > 0) {
 		if (detail == BEACON_REPORT_DETAIL_ALL_FIELDS_AND_ELEMENTS ||
 		    (eids && bitfield_is_set(eids, ies[0])) ||
 		    (ext_eids && ies[0] == WLAN_EID_EXTENSION && ies[1] &&
