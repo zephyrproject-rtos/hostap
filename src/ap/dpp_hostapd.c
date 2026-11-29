@@ -3128,6 +3128,9 @@ hostapd_dpp_gas_req_handler(struct hostapd_data *hapd, const u8 *sa,
 	if (!auth || (!auth->auth_success && !auth->reconfig_success) ||
 	    !ether_addr_equal(sa, auth->peer_mac_addr)) {
 #ifdef CONFIG_DPP2
+		/* Discard DPP GAS requests if there is no global DPP context */
+		if (!hapd->iface->interfaces || !hapd->iface->interfaces->dpp)
+			return NULL;
 		if (dpp_relay_rx_gas_req(hapd->iface->interfaces->dpp, sa, data,
 				     data_len) == 0) {
 			/* Response will be forwarded once received over TCP */
