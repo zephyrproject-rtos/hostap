@@ -2777,6 +2777,7 @@ static int sme_sae_auth(struct wpa_supplicant *wpa_s, u16 auth_transaction,
 			return -1;
 		}
 		wpabuf_free(wpa_s->sme.sae_token);
+		wpa_s->sme.sae_token = NULL;
 		token_pos = data + sizeof(le16);
 		token_len = len - sizeof(le16);
 		h2e = wpa_s->sme.sae.h2e;
