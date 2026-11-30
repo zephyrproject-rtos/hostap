@@ -4876,7 +4876,7 @@ int tls_connection_get_eap_fast_key(void *tls_ctx, struct tls_connection *conn,
 	os_free(rnd);
 	if (ret == 0)
 		os_memcpy(out, _out + skip, out_len);
-	bin_clear_free(tmp_out, skip);
+	bin_clear_free(tmp_out, skip + out_len);
 
 	return ret;
 #else /* OPENSSL_NEED_EAP_FAST_PRF */
