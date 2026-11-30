@@ -5479,12 +5479,14 @@ static int ocsp_resp_cb(SSL *s, void *arg)
 	if (status != OCSP_RESPONSE_STATUS_SUCCESSFUL) {
 		wpa_printf(MSG_INFO, "OpenSSL: OCSP responder error %d (%s)",
 			   status, OCSP_response_status_str(status));
+		OCSP_RESPONSE_free(rsp);
 		return 0;
 	}
 
 	basic = OCSP_response_get1_basic(rsp);
 	if (!basic) {
 		wpa_printf(MSG_INFO, "OpenSSL: Could not find BasicOCSPResponse");
+		OCSP_RESPONSE_free(rsp);
 		return 0;
 	}
 
