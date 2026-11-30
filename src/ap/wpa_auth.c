@@ -6954,7 +6954,14 @@ void wpa_auth_pmksa_remove(struct wpa_authenticator *wpa_auth,
 {
 	struct rsn_pmksa_cache_entry *pmksa;
 
-	if (!wpa_auth || !wpa_auth->pmksa)
+	if (!wpa_auth)
+		return;
+
+#ifdef CONFIG_IEEE80211R_AP
+	wpa_ft_pmk_cache_remove(wpa_auth->ft_pmk_cache, sta_addr);
+#endif /* CONFIG_IEEE80211R_AP */
+
+	if (!wpa_auth->pmksa)
 		return;
 
 	pmksa = pmksa_cache_auth_get(wpa_auth->pmksa, sta_addr, NULL);
@@ -7429,7 +7436,16 @@ int wpa_auth_get_ip_addr(struct wpa_state_machine *sm, u8 *addr)
 int wpa_auth_radius_das_disconnect_pmksa(struct wpa_authenticator *wpa_auth,
 					 struct radius_das_attrs *attr)
 {
-	return pmksa_cache_auth_radius_das_disconnect(wpa_auth->pmksa, attr);
+	bool found = false;
+
+#ifdef CONFIG_IEEE80211R_AP
+	if (wpa_ft_pmk_cache_radius_das_disconnect(wpa_auth->ft_pmk_cache,
+						   attr))
+		found = true;
+#endif /* CONFIG_IEEE80211R_AP */
+	if (pmksa_cache_auth_radius_das_disconnect(wpa_auth->pmksa, attr) == 0)
+		found = true;
+	return found ? 0 : -1;
 }
 
 

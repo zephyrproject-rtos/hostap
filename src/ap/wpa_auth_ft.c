@@ -22,6 +22,7 @@
 #include "crypto/sha384.h"
 #include "crypto/sha512.h"
 #include "crypto/random.h"
+#include "radius/radius_das.h"
 #include "ap_config.h"
 #include "ieee802_11.h"
 #include "wmm.h"
@@ -1337,6 +1338,106 @@ void wpa_ft_pmk_cache_deinit(struct wpa_ft_pmk_cache *cache)
 		wpa_ft_free_pmk_r1(r1);
 
 	os_free(cache);
+}
+
+
+static bool wpa_ft_pmk_r0_match(struct wpa_ft_pmk_r0_sa *r0,
+				const struct radius_das_attrs *attr)
+{
+	if (attr->sta_addr && ether_addr_equal(attr->sta_addr, r0->spa))
+		return true;
+
+	/* TODO: attr->acct_multi_session_id */
+
+	if (attr->cui && r0->radius_cui &&
+	    attr->cui_len == r0->radius_cui_len &&
+	    os_memcmp(attr->cui, r0->radius_cui, attr->cui_len) == 0)
+		return true;
+
+	if (attr->user_name && r0->identity &&
+	    attr->user_name_len == r0->identity_len &&
+	    os_memcmp(attr->user_name, r0->identity, attr->user_name_len) == 0)
+		return true;
+
+	return false;
+}
+
+
+static bool wpa_ft_pmk_r1_match(struct wpa_ft_pmk_r1_sa *r1,
+				const struct radius_das_attrs *attr)
+{
+	bool match = false;
+
+	if (attr->sta_addr) {
+		if (!ether_addr_equal(attr->sta_addr, r1->spa))
+			return false;
+		match = true;
+	}
+
+	/* TODO: attr->acct_multi_session_id */
+
+	if (attr->cui) {
+		if (!(r1->radius_cui &&
+		      attr->cui_len == r1->radius_cui_len &&
+		      os_memcmp(attr->cui, r1->radius_cui, attr->cui_len) == 0))
+			return false;
+		match = true;
+	}
+
+	if (attr->user_name) {
+		if (!(r1->identity &&
+		      attr->user_name_len == r1->identity_len &&
+		      os_memcmp(attr->user_name, r1->identity,
+				attr->user_name_len) == 0))
+		return false;
+		match = true;
+	}
+
+	return match;
+}
+
+
+bool wpa_ft_pmk_cache_radius_das_disconnect(struct wpa_ft_pmk_cache *cache,
+					    const struct radius_das_attrs *attr)
+{
+	struct wpa_ft_pmk_r0_sa *r0, *r0prev;
+	struct wpa_ft_pmk_r1_sa *r1, *r1prev;
+	bool found = false;
+
+	if (!cache || attr->acct_session_id)
+		return false;
+
+	dl_list_for_each_safe(r0, r0prev, &cache->pmk_r0,
+			      struct wpa_ft_pmk_r0_sa, list) {
+		if (wpa_ft_pmk_r0_match(r0, attr)) {
+			wpa_printf(MSG_DEBUG, "FT: Removing PMK-R0 entry for "
+				   MACSTR, MAC2STR(r0->spa));
+			found = true;
+			wpa_ft_free_pmk_r0(r0);
+		}
+	}
+
+	dl_list_for_each_safe(r1, r1prev, &cache->pmk_r1,
+			      struct wpa_ft_pmk_r1_sa, list) {
+		if (wpa_ft_pmk_r1_match(r1, attr)) {
+			wpa_printf(MSG_DEBUG, "FT: Removing PMK-R1 entry for "
+				   MACSTR, MAC2STR(r1->spa));
+			found = true;
+			wpa_ft_free_pmk_r1(r1);
+		}
+	}
+
+	return found;
+}
+
+
+void wpa_ft_pmk_cache_remove(struct wpa_ft_pmk_cache *cache, const u8 *sta_addr)
+{
+	struct radius_das_attrs attr;
+
+	os_memset(&attr, 0, sizeof(attr));
+	attr.sta_addr = sta_addr;
+	wpa_ft_pmk_cache_radius_das_disconnect(cache, &attr);
 }
 
 
