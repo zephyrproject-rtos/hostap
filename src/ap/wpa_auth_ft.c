@@ -2437,7 +2437,7 @@ static u8 * wpa_ft_igtk_subelem(struct wpa_state_machine *sm, size_t *len)
 		 * Provide unique random IGTK to each STA to prevent use of
 		 * IGTK in the BSS.
 		 */
-		if (random_get_bytes(stub_igtk, igtk_len / 8) < 0) {
+		if (random_get_bytes(stub_igtk, igtk_len) < 0) {
 			os_free(subelem);
 			return NULL;
 		}
