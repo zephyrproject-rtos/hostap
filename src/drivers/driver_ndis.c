@@ -675,6 +675,8 @@ static int wpa_driver_ndis_get_ssid(void *priv, u8 *ssid)
 		}
 		return -1;
 	}
+	if (buf.SsidLength > SSID_MAX_LEN)
+		return -1;
 	os_memcpy(ssid, buf.Ssid, buf.SsidLength);
 	return buf.SsidLength;
 }
