@@ -965,7 +965,11 @@ static int dpp_controller_rx_presence_announcement(struct dpp_connection *conn,
 	u16 r_bootstrap_len;
 	struct dpp_bootstrap_info *peer_bi;
 	struct dpp_authentication *auth;
-	struct dpp_global *dpp = conn->ctrl->global;
+	struct dpp_global *dpp;
+
+	if (!conn->ctrl)
+		return 0;
+	dpp = conn->ctrl->global;
 
 	wpa_printf(MSG_DEBUG, "DPP: Presence Announcement");
 
@@ -1012,9 +1016,13 @@ static int dpp_controller_rx_reconfig_announcement(struct dpp_connection *conn,
 	const u8 *csign_hash, *fcgroup, *a_nonce, *e_id;
 	u16 csign_hash_len, fcgroup_len, a_nonce_len, e_id_len;
 	struct dpp_configurator *conf;
-	struct dpp_global *dpp = conn->ctrl->global;
+	struct dpp_global *dpp;
 	struct dpp_authentication *auth;
 	u16 group;
+
+	if (!conn->ctrl)
+		return 0;
+	dpp = conn->ctrl->global;
 
 	if (conn->auth) {
 		wpa_printf(MSG_DEBUG,
