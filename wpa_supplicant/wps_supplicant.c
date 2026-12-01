@@ -389,14 +389,14 @@ static int wpa_supplicant_wps_cred(void *ctx,
 		if (buf) {
 			wpa_snprintf_hex(buf, blen,
 					 cred->cred_attr, cred->cred_attr_len);
-			wpa_msg(wpa_s, MSG_INFO, "%s%s",
-				WPS_EVENT_CRED_RECEIVED, buf);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, "%s%s",
+				     WPS_EVENT_CRED_RECEIVED, buf);
 			os_free(buf);
 		}
 
 		wpas_notify_wps_credential(wpa_s, cred);
 	} else
-		wpa_msg(wpa_s, MSG_INFO, WPS_EVENT_CRED_RECEIVED);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, WPS_EVENT_CRED_RECEIVED);
 
 	wpa_hexdump_key(MSG_DEBUG, "WPS: Received Credential attribute",
 			cred->cred_attr, cred->cred_attr_len);
