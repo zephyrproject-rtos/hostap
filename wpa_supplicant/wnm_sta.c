@@ -1631,6 +1631,11 @@ static void ieee802_11_rx_bss_trans_mgmt_req(struct wpa_supplicant *wpa_s,
 				   "WNM: Invalid BSS Transition Management Request (URL truncated)");
 			goto reset;
 		}
+		if (has_ctrl_char(pos, url_len)) {
+			wpa_printf(MSG_DEBUG,
+				   "WNM: Invalid BSS Transition Management Request (unexpected control characters)");
+			goto reset;
+		}
 		os_memcpy(url, pos, url_len);
 		url[url_len] = '\0';
 		pos += url_len;
@@ -1937,6 +1942,11 @@ static void ieee802_11_rx_wnm_notif_req_wfa(struct wpa_supplicant *wpa_s,
 				   code, reauth_delay, url_len);
 			if (url_len > ie_end - pos)
 				break;
+			if (has_ctrl_char(pos, url_len)) {
+				wpa_printf(MSG_DEBUG,
+					   "WNM: Unexpected control character in HS 2.0 deauthentication imminent URL");
+				break;
+			}
 			url = os_malloc(url_len + 1);
 			if (url == NULL)
 				break;
@@ -1964,6 +1974,11 @@ static void ieee802_11_rx_wnm_notif_req_wfa(struct wpa_supplicant *wpa_s,
 				   url_len);
 			if (url_len > ie_end - pos)
 				break;
+			if (has_ctrl_char(pos, url_len)) {
+				wpa_printf(MSG_DEBUG,
+					   "WNM: Unexpected control character in HS 2.0 T&Cs URL");
+				break;
+			}
 			url = os_malloc(url_len + 1);
 			if (!url)
 				break;
