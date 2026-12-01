@@ -2102,9 +2102,10 @@ dpp_build_conf_resp(struct dpp_authentication *auth, const u8 *e_nonce,
 	} else {
 		conf = dpp_build_conf_obj(auth, netrole, 0, cert_req);
 		if (conf) {
-			wpa_hexdump_ascii(MSG_DEBUG,
-					  "DPP: configurationObject JSON",
-					  wpabuf_head(conf), wpabuf_len(conf));
+			wpa_hexdump_ascii_key(MSG_DEBUG,
+					      "DPP: configurationObject JSON",
+					      wpabuf_head(conf),
+					      wpabuf_len(conf));
 			conf2 = dpp_build_conf_obj(auth, netrole, 1, cert_req);
 		}
 	}
@@ -3553,8 +3554,9 @@ int dpp_conf_resp_rx(struct dpp_authentication *auth,
 		goto fail;
 	}
 	while (conf_obj) {
-		wpa_hexdump_ascii(MSG_DEBUG, "DPP: configurationObject JSON",
-				  conf_obj, conf_obj_len);
+		wpa_hexdump_ascii_key(MSG_DEBUG,
+				      "DPP: configurationObject JSON",
+				      conf_obj, conf_obj_len);
 		if (dpp_parse_conf_obj(auth, conf_obj, conf_obj_len) < 0)
 			goto fail;
 		conf_obj = dpp_get_attr_next(conf_obj, unwrapped, unwrapped_len,
