@@ -362,7 +362,7 @@ static xml_node_t * add_mo_node(struct xml_node_ctx *ctx, xml_node_t *root,
 		parent = get_node_uri(ctx, root, uri);
 		xml_node_get_text_free(ctx, path);
 		if (parent == NULL) {
-			printf("Could not find URI '%s'\n", uri);
+			printf("Could not find URI\n");
 			xml_node_get_text_free(ctx, nodename);
 			xml_node_get_text_free(ctx, value);
 			return NULL;
