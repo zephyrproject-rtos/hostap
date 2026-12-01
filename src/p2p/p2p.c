@@ -449,6 +449,7 @@ static struct p2p_device * p2p_create_device(struct p2p_data *p2p,
 	if (count + 1 > p2p->cfg->max_peers && oldest) {
 		if ((rx_time &&
 		     !os_reltime_before(&oldest->last_seen, rx_time)) ||
+		    (p2p->go_neg_peer && p2p->go_neg_peer == dev) ||
 		    (go_dev_addr &&
 		     ether_addr_equal(oldest->info.p2p_device_addr,
 				      go_dev_addr))) {
