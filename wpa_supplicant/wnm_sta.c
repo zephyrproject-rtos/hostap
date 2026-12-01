@@ -281,8 +281,9 @@ static void wnm_sleep_mode_exit_success(struct wpa_supplicant *wpa_s,
 			wpa_printf(MSG_DEBUG, "WNM: Invalid Key Data element "
 				   "length");
 			if (end > ptr) {
-				wpa_hexdump(MSG_DEBUG, "WNM: Remaining data",
-					    ptr, end - ptr);
+				wpa_hexdump_key(MSG_DEBUG,
+						"WNM: Remaining data",
+						ptr, end - ptr);
 			}
 			break;
 		}
