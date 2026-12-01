@@ -1728,8 +1728,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		 * it. The Connector could end up being larger than what
 		 * most clients are ready to receive as an event
 		 * message. */
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONNECTOR "%s",
-			conf->connector);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONNECTOR "%s",
+			     conf->connector);
 	}
 	if (conf->passphrase[0]) {
 		char hex[64 * 2 + 1];
@@ -1737,19 +1737,19 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		wpa_snprintf_hex(hex, sizeof(hex),
 				 (const u8 *) conf->passphrase,
 				 os_strlen(conf->passphrase));
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PASS "%s",
-			hex);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PASS "%s",
+			     hex);
 	} else if (conf->psk_set) {
 		char hex[PMK_LEN * 2 + 1];
 
 		wpa_snprintf_hex(hex, sizeof(hex), conf->psk, PMK_LEN);
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PSK "%s",
-			hex);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PSK "%s",
+			     hex);
 	}
 #ifdef CONFIG_DPP3
 	if (conf->password_id[0]) {
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_IDPASS "%s",
-			conf->password_id);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_IDPASS "%s",
+			     conf->password_id);
 	}
 #endif /* CONFIG_DPP3 */
 	if (conf->c_sign_key) {
@@ -1762,8 +1762,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 			wpa_snprintf_hex(hex, hexlen,
 					 wpabuf_head(conf->c_sign_key),
 					 wpabuf_len(conf->c_sign_key));
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_C_SIGN_KEY "%s",
-				hex);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_C_SIGN_KEY "%s",
+				     hex);
 			os_free(hex);
 		}
 	}
@@ -1777,7 +1777,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 			wpa_snprintf_hex(hex, hexlen,
 					 wpabuf_head(conf->pp_key),
 					 wpabuf_len(conf->pp_key));
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_PP_KEY "%s", hex);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_PP_KEY "%s",
+				     hex);
 			os_free(hex);
 		}
 	}
@@ -1792,13 +1793,15 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 					 wpabuf_head(auth->net_access_key),
 					 wpabuf_len(auth->net_access_key));
 			if (auth->net_access_key_expiry)
-				wpa_msg(wpa_s, MSG_INFO,
-					DPP_EVENT_NET_ACCESS_KEY "%s %lu", hex,
-					(long unsigned)
-					auth->net_access_key_expiry);
+				wpa_msg_ctrl(wpa_s, MSG_INFO,
+					     DPP_EVENT_NET_ACCESS_KEY "%s %lu",
+					     hex,
+					     (long unsigned)
+					     auth->net_access_key_expiry);
 			else
-				wpa_msg(wpa_s, MSG_INFO,
-					DPP_EVENT_NET_ACCESS_KEY "%s", hex);
+				wpa_msg_ctrl(wpa_s, MSG_INFO,
+					     DPP_EVENT_NET_ACCESS_KEY "%s",
+					     hex);
 			os_free(hex);
 		}
 	}
@@ -1810,7 +1813,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		b64 = base64_encode_no_lf(wpabuf_head(conf->certbag),
 					  wpabuf_len(conf->certbag), NULL);
 		if (b64)
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CERTBAG "%s", b64);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CERTBAG "%s",
+				     b64);
 		os_free(b64);
 	}
 
@@ -1820,7 +1824,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		b64 = base64_encode_no_lf(wpabuf_head(conf->cacert),
 					  wpabuf_len(conf->cacert), NULL);
 		if (b64)
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CACERT "%s", b64);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CACERT "%s",
+				     b64);
 		os_free(b64);
 	}
 
