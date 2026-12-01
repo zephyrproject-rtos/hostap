@@ -536,7 +536,9 @@ static int p2p_parse_wps_ie(const struct wpabuf *buf, struct p2p_message *msg)
 		return -1;
 	if (attr.dev_name && attr.dev_name_len < sizeof(msg->device_name) &&
 	    !msg->device_name[0])
-		os_memcpy(msg->device_name, attr.dev_name, attr.dev_name_len);
+		p2p_copy_filter_devname(msg->device_name,
+					sizeof(msg->device_name),
+					attr.dev_name, attr.dev_name_len);
 	if (attr.config_methods) {
 		msg->wps_config_methods =
 			WPA_GET_BE16(attr.config_methods);
