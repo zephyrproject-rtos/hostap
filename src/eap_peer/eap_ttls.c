@@ -706,9 +706,9 @@ static int eap_ttls_phase2_request_mschap(struct eap_sm *sm,
 		wpa_hexdump_ascii_key(MSG_DEBUG, "EAP-TTLS: MSCHAP password",
 				      password, password_len);
 	}
-	wpa_hexdump(MSG_DEBUG, "EAP-TTLS: MSCHAP implicit challenge",
-		    challenge, EAP_TTLS_MSCHAP_CHALLENGE_LEN);
-	wpa_hexdump(MSG_DEBUG, "EAP-TTLS: MSCHAP response", pos, 24);
+	wpa_hexdump_key(MSG_DEBUG, "EAP-TTLS: MSCHAP implicit challenge",
+			challenge, EAP_TTLS_MSCHAP_CHALLENGE_LEN);
+	wpa_hexdump_key(MSG_DEBUG, "EAP-TTLS: MSCHAP response", pos, 24);
 	pos += 24;
 	os_free(challenge);
 	AVP_PAD(buf, pos);
@@ -840,10 +840,10 @@ static int eap_ttls_phase2_request_chap(struct eap_sm *sm,
 			  identity, identity_len);
 	wpa_hexdump_ascii_key(MSG_DEBUG, "EAP-TTLS: CHAP password",
 			      password, password_len);
-	wpa_hexdump(MSG_DEBUG, "EAP-TTLS: CHAP implicit challenge",
-		    challenge, EAP_TTLS_CHAP_CHALLENGE_LEN);
-	wpa_hexdump(MSG_DEBUG, "EAP-TTLS: CHAP password",
-		    pos, EAP_TTLS_CHAP_PASSWORD_LEN);
+	wpa_hexdump_key(MSG_DEBUG, "EAP-TTLS: CHAP implicit challenge",
+			challenge, EAP_TTLS_CHAP_CHALLENGE_LEN);
+	wpa_hexdump_key(MSG_DEBUG, "EAP-TTLS: CHAP password",
+			pos, EAP_TTLS_CHAP_PASSWORD_LEN);
 	pos += EAP_TTLS_CHAP_PASSWORD_LEN;
 	os_free(challenge);
 	AVP_PAD(buf, pos);
@@ -1071,7 +1071,8 @@ static int eap_ttls_parse_avps(struct wpabuf *in_decrypted,
 
 	pos = wpabuf_mhead(in_decrypted);
 	left = wpabuf_len(in_decrypted);
-	wpa_hexdump(MSG_DEBUG, "EAP-TTLS: Decrypted Phase 2 AVPs", pos, left);
+	wpa_hexdump_key(MSG_DEBUG, "EAP-TTLS: Decrypted Phase 2 AVPs",
+			pos, left);
 	if (left < sizeof(struct ttls_avp)) {
 		wpa_printf(MSG_WARNING, "EAP-TTLS: Too short Phase 2 AVP frame"
 			   " len=%lu expected %lu or more - dropped",
