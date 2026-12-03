@@ -1701,8 +1701,13 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 {
 	u8 *pos;
 
-	if (sae->tmp == NULL)
+	if (!sae->tmp || !sae->tmp->own_commit_scalar ||
+	    (sae->tmp->ec && !sae->tmp->own_commit_element_ecc) ||
+	    (!sae->tmp->ec && !sae->tmp->own_commit_element_ffc)) {
+		wpa_printf(MSG_INFO, "%s: No own commit values available",
+			   __func__);
 		return -1;
+	}
 
 	wpabuf_put_le16(buf, sae->group); /* Finite Cyclic Group */
 	if (!sae->h2e && token) {
@@ -2424,8 +2429,13 @@ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf)
 	int res;
 
 	if (!sae->tmp || !sae->tmp->own_commit_scalar ||
-	    !sae->peer_commit_scalar) {
-		wpa_printf(MSG_INFO, "%s: No own/peer scalar available",
+	    !sae->peer_commit_scalar ||
+	    (sae->tmp->ec && (!sae->tmp->own_commit_element_ecc ||
+			      !sae->tmp->peer_commit_element_ecc)) ||
+	    (!sae->tmp->ec && (!sae->tmp->own_commit_element_ffc ||
+			       !sae->tmp->peer_commit_element_ffc))) {
+		wpa_printf(MSG_INFO,
+			   "%s: No own/peer scalar or element available",
 			   __func__);
 		return -1;
 	}
