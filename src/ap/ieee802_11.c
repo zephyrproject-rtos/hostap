@@ -1865,6 +1865,26 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
 				resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
 				goto reply;
 			}
+
+			/*
+			 * A valid anti-clogging token request is a response to
+			 * the Commit message we sent, so it uses the group of
+			 * that Commit message and arrives while the Commit
+			 * message is still outstanding. Do not allow an
+			 * unprotected frame to reset an accepted SAE instance
+			 * or to change the group, since a group change clears
+			 * the own commit-scalar that would need to be resent
+			 * here.
+			 */
+			if (sta->sae->state == SAE_ACCEPTED ||
+			    WPA_GET_LE16(pos) != sta->sae->group ||
+			    !sta->sae->tmp->own_commit_scalar) {
+				wpa_printf(MSG_DEBUG,
+					   "SAE: Ignore unexpected anti-clogging token request from "
+					   MACSTR, MAC2STR(sta->addr));
+				return;
+			}
+
 			resp = sae_group_allowed(sta->sae, groups,
 						 WPA_GET_LE16(pos));
 			if (resp != WLAN_STATUS_SUCCESS) {
