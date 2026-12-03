@@ -1894,6 +1894,18 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
 			}
 			pos += sizeof(le16);
 
+			/*
+			 * SAE_COMMIT_MAX_LEN leaves room for 255 octets of
+			 * token, including the three octet container header
+			 * used with H2E.
+			 */
+			if (end - pos > 252) {
+				wpa_printf(MSG_DEBUG,
+					   "SAE: Ignore anti-clogging token request with too long token from "
+					   MACSTR, MAC2STR(sta->addr));
+				return;
+			}
+
 			wpabuf_free(sta->sae->tmp->anti_clogging_token);
 			sta->sae->tmp->anti_clogging_token =
 				wpabuf_alloc_copy(pos, end - pos);
