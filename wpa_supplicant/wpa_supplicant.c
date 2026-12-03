@@ -305,6 +305,7 @@ void wpa_supplicant_cancel_auth_timeout(struct wpa_supplicant *wpa_s)
 }
 
 
+#ifdef IEEE8021X_EAPOL
 static void check_eap_fast_pac_file(struct wpa_supplicant *wpa_s,
 				    struct wpa_ssid *ssid)
 {
@@ -349,6 +350,7 @@ remove:
 	goto out;
 #endif /* CONFIG_EAP_FAST */
 }
+#endif /* IEEE8021X_EAPOL */
 
 /**
  * wpa_supplicant_initiate_eapol - Configure EAPOL state machine
