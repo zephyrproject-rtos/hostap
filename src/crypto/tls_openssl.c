@@ -2114,6 +2114,14 @@ int tls_connection_shutdown(void *ssl_ctx, struct tls_connection *conn)
 	if (conn == NULL)
 		return -1;
 
+	/* Clear borrowed peer certificate pointers before resetting the SSL
+	 * session so stale pointers cannot survive into a subsequent handshake
+	 * (e.g., during EAP fast re-authentication if session resumption is
+	 * rejected). */
+	conn->peer_cert = NULL;
+	conn->peer_issuer = NULL;
+	conn->peer_issuer_issuer = NULL;
+
 	/* Shutdown previous TLS connection without notifying the peer
 	 * because the connection was already terminated in practice
 	 * and "close notify" shutdown alert would confuse AS. */
