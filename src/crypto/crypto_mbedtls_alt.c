@@ -92,12 +92,10 @@
 #define CRYPTO_MBEDTLS_CRYPTO_CIPHER
 #endif /* crypto_cipher_*() */
 
-#if defined(EAP_PWD) || defined(EAP_SERVER_PWD) /* CONFIG_EAP_PWD=y */ \
-    || defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3)                      /* CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3=y */ \
-    || defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3_COMMON)               /* WPA3 INT or EXT */ \
-    || defined(CONFIG_PSA_WANT_ALG_ECDH)
-#define CRYPTO_MBEDTLS_CRYPTO_BIGNUM
-#endif /* crypto_bignum_*() */
+#if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE) \
+    || defined(CONFIG_WIFI_NM_HOSTAPD_CRYPTO_ENTERPRISE)
+#define CRYPTO_MBEDTLS_DES_ENCRYPT
+#endif /* des_encrypt() for ms_funcs.c */
 
 #if defined(EAP_PWD)              /* CONFIG_EAP_PWD=y */   \
     || defined(EAP_EKE)           /* CONFIG_EAP_EKE=y */   \
@@ -114,15 +112,23 @@
 #endif /* dh5_init_fixed() */
 #endif /* crypto_dh_*() */
 
-#if defined(CONFIG_PSA_WANT_ALG_ECDH)
+#if defined(CONFIG_OWE) || defined(CONFIG_DPP) || defined(CONFIG_PASN) \
+    || defined(CONFIG_FILS_SK_PFS) || defined(CONFIG_IEEE8021X_AUTH) \
+    || defined(CONFIG_ENC_ASSOC)
 #define CRYPTO_MBEDTLS_CRYPTO_ECDH
 #endif /* crypto_ecdh_*() */
 
 #if defined(CONFIG_DPP) || defined(CONFIG_SAE_PK) || defined(EAP_PWD) \
-    || defined(EAP_SERVER_PWD) || defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3) \
-    || defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3_COMMON)
+    || defined(EAP_SERVER_PWD) || defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3)
 #define CRYPTO_MBEDTLS_CRYPTO_EC
 #endif
+
+/* The EC wrappers are built on top of crypto_bignum_*(). */
+#if defined(EAP_PWD) || defined(EAP_SERVER_PWD) /* CONFIG_EAP_PWD=y */ \
+    || defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3)                      /* CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3=y */ \
+    || defined(CRYPTO_MBEDTLS_CRYPTO_EC)
+#define CRYPTO_MBEDTLS_CRYPTO_BIGNUM
+#endif /* crypto_bignum_*() */
 
 #if defined(CONFIG_DPP)              /* CONFIG_DPP=y */
 #define CRYPTO_MBEDTLS_CRYPTO_EC_DPP /* extra for DPP */
@@ -766,6 +772,7 @@ int sha1_t_prf(
 #endif /* CRYPTO_MBEDTLS_SHA1_T_PRF */
 #endif /* CONFIG_PSA_WANT_ALG_SHA_1 */
 
+#ifdef CRYPTO_MBEDTLS_DES_ENCRYPT
 #include <mbedtls/des.h>
 int des_encrypt(const u8 *clear, const u8 *key, u8 *cypher)
 {
@@ -788,6 +795,7 @@ int des_encrypt(const u8 *clear, const u8 *key, u8 *cypher)
     mbedtls_des_free(&des);
     return ret;
 }
+#endif /* CRYPTO_MBEDTLS_DES_ENCRYPT */
 
 #ifdef CRYPTO_MBEDTLS_PBKDF2_SHA1
 /* sha1-pbkdf2.c */
