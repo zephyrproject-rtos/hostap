@@ -52,6 +52,7 @@
 #include <sys/un.h>
 #ifdef CONFIG_SQLITE
 #include <sqlite3.h>
+#include <fcntl.h>
 #endif /* CONFIG_SQLITE */
 
 #include "common.h"
@@ -145,6 +146,14 @@ static int db_table_create_milenage(sqlite3 *db)
 static sqlite3 * db_open(const char *db_file)
 {
 	sqlite3 *db;
+	int fd;
+
+	fd = open(db_file, O_CREAT, S_IRUSR | S_IWUSR);
+	if (fd < 0) {
+		printf("Failed to create file for database %s: %s",
+		       db_file, strerror(errno));
+	}
+	close(fd);
 
 	if (sqlite3_open(db_file, &db)) {
 		printf("Failed to open database %s: %s\n",
