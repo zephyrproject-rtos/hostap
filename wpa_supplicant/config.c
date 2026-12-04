@@ -5162,7 +5162,11 @@ static int wpa_global_config_parse_str(const struct global_parse_data *data,
 
 	os_free(*dst);
 	*dst = tmp;
-	wpa_printf(MSG_DEBUG, "%s='%s'", data->name, *dst);
+	if (wpa_config_sensitive_global_param(data->name) &&
+		!wpa_debug_show_keys)
+		wpa_printf(MSG_DEBUG, "Setting %s", data->name);
+	else
+		wpa_printf(MSG_DEBUG, "Setting %s='%s'", data->name, *dst);
 
 	return 0;
 }
@@ -6036,6 +6040,12 @@ static const struct global_parse_data global_fields[] = {
 #undef BIN
 #undef IPV4
 #define NUM_GLOBAL_FIELDS ARRAY_SIZE(global_fields)
+
+
+bool wpa_config_sensitive_global_param(const char *s)
+{
+	return os_strcmp(s, "pcsc_pin") == 0;
+}
 
 
 int wpa_config_dump_values(struct wpa_config *config, char *buf, size_t buflen)

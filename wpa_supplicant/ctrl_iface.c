@@ -505,7 +505,9 @@ static int wpa_supplicant_ctrl_iface_set(struct wpa_supplicant *wpa_s,
 		return -1;
 	*value++ = '\0';
 
-	wpa_printf(MSG_DEBUG, "CTRL_IFACE SET '%s'='%s'", cmd, value);
+	wpa_printf(MSG_DEBUG, "CTRL_IFACE SET '%s'='%s'", cmd,
+		   wpa_config_sensitive_global_param(cmd) ?
+		   "[REMOVED]" : value);
 	if (os_strcasecmp(cmd, "EAPOL::heldPeriod") == 0) {
 		eapol_sm_configure(wpa_s->eapol,
 				   atoi(value), -1, -1, -1);
