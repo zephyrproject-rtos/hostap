@@ -3839,7 +3839,7 @@ static void nl80211_vendor_event(struct i802_bss *bss, struct nlattr **tb)
 	if (tb[NL80211_ATTR_VENDOR_DATA]) {
 		data = nla_data(tb[NL80211_ATTR_VENDOR_DATA]);
 		len = nla_len(tb[NL80211_ATTR_VENDOR_DATA]);
-		wpa_hexdump(MSG_MSGDUMP, "nl80211: Vendor data", data, len);
+		wpa_hexdump_key(MSG_MSGDUMP, "nl80211: Vendor data", data, len);
 	}
 
 	wiphy_idx = nl80211_get_wiphy_index(drv->first_bss);
