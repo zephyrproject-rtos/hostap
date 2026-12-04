@@ -311,8 +311,11 @@ static int hostapd_dpp_pkex_done(void *ctx, void *conn,
 
 	os_snprintf(cmd, sizeof(cmd), " peer=%u %s", peer_bi->id,
 		    hapd->dpp_pkex_auth_cmd ? hapd->dpp_pkex_auth_cmd : "");
-	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX (cmd: %s)",
-		   cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX - peer=%u",
+		   peer_bi->id);
+	if (wpa_debug_show_keys && hapd->dpp_pkex_auth_cmd)
+		wpa_printf(MSG_DEBUG, "DPP: dpp_pkex_auth_cmd: %s",
+			   hapd->dpp_pkex_auth_cmd);
 
 	pos = os_strstr(cmd, " own=");
 	if (pos) {
@@ -2422,9 +2425,11 @@ hostapd_dpp_rx_pkex_commit_reveal_resp(struct hostapd_data *hapd, const u8 *src,
 	os_snprintf(cmd, sizeof(cmd), " peer=%u %s",
 		    bi->id,
 		    hapd->dpp_pkex_auth_cmd ? hapd->dpp_pkex_auth_cmd : "");
-	wpa_printf(MSG_DEBUG,
-		   "DPP: Start authentication after PKEX with parameters: %s",
-		   cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX - peer=%u",
+		   bi->id);
+	if (wpa_debug_show_keys && hapd->dpp_pkex_auth_cmd)
+		wpa_printf(MSG_DEBUG, "DPP: dpp_pkex_auth_cmd: %s",
+			   hapd->dpp_pkex_auth_cmd);
 	if (hostapd_dpp_auth_init(hapd, cmd) < 0) {
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Authentication initialization failed");

@@ -1436,7 +1436,8 @@ int dpp_set_configurator(struct dpp_authentication *auth, const char *cmd)
 		cmd = tmp;
 	}
 
-	wpa_printf(MSG_DEBUG, "DPP: Set configurator parameters: %s", cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Set configurator parameters: %s",
+		   wpa_debug_show_keys ? cmd : "[REMOVED]");
 
 	if (os_strstr(cmd, " conf=query")) {
 		auth->configurator_set = 0;
