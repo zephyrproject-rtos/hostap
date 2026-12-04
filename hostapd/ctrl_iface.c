@@ -2424,12 +2424,13 @@ static int hostapd_ctrl_register_frame(struct hostapd_data *hapd,
 	pos++;
 	end = os_strchr(pos, ' ');
 	if (end) {
-		match_len = end - pos;
+		match_len = (end - pos) / 2;
 		multicast = os_strstr(end, "multicast") != NULL;
 	} else {
 		match_len = os_strlen(pos) / 2;
 	}
-	if (hexstr2bin(pos, match, match_len))
+	if (match_len > sizeof(match) ||
+	    hexstr2bin(pos, match, match_len))
 		return -1;
 
 	return hostapd_drv_register_frame(hapd, type, match, match_len,
