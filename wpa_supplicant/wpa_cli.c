@@ -3557,7 +3557,7 @@ static const struct wpa_cli_cmd wpa_cli_commands[] = {
 	  cli_cmd_flag_none,
 	  "= exit wpa_cli" },
 	{ "set", wpa_cli_cmd_set, wpa_cli_complete_set,
-	  cli_cmd_flag_none,
+	  cli_cmd_flag_sensitive,
 	  "= set variables (shows list of variables when run without "
 	  "arguments)" },
 	{ "dump", wpa_cli_cmd_dump, NULL,
@@ -4212,7 +4212,7 @@ static const struct wpa_cli_cmd wpa_cli_commands[] = {
 #endif /* CONFIG_DPP2 */
 #ifdef CONFIG_DPP3
 	{ "dpp_push_button", wpa_cli_cmd_dpp_push_button, NULL,
-	  cli_cmd_flag_none,
+	  cli_cmd_flag_sensitive,
 	  "= press DPP push button" },
 #endif /* CONFIG_DPP3 */
 #endif /* CONFIG_DPP */
@@ -4288,7 +4288,7 @@ static const struct wpa_cli_cmd wpa_cli_commands[] = {
 	  "= start/join NAN cluster with current configuration" },
 	{ "nan_stop", wpa_cli_cmd_nan_stop, NULL, cli_cmd_flag_none,
 	  "= stop NAN operation" },
-	{ "nan_set", wpa_cli_cmd_nan_set, NULL, cli_cmd_flag_none,
+	{ "nan_set", wpa_cli_cmd_nan_set, NULL, cli_cmd_flag_sensitive,
 	  "= set NAN configuration variable" },
 	{ "nan_update_conf", wpa_cli_cmd_nan_update_conf, NULL,
 	  cli_cmd_flag_none, "= update NAN configuration" },
