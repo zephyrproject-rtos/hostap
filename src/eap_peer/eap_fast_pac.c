@@ -8,6 +8,7 @@
 
 #include "includes.h"
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include "common.h"
 #include "eap_config.h"
