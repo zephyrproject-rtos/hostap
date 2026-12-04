@@ -687,9 +687,16 @@ static int eap_sim_db_open_socket(struct eap_sim_db_data *data)
 {
 	struct sockaddr_un addr;
 	static int counter = 0;
+	u8 suffix[8];
+	char suffix_txt[20];
 
 	if (os_strncmp(data->fname, "unix:", 5) != 0)
 		return -1;
+
+	if (os_get_random(suffix, sizeof(suffix)) < 0)
+		return -1;
+	wpa_snprintf_hex(suffix_txt, sizeof(suffix_txt),
+			 suffix, sizeof(suffix));
 
 	data->sock = socket(PF_UNIX, SOCK_DGRAM, 0);
 	if (data->sock < 0) {
@@ -700,7 +707,8 @@ static int eap_sim_db_open_socket(struct eap_sim_db_data *data)
 	os_memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
 	os_snprintf(addr.sun_path, sizeof(addr.sun_path),
-		    "/tmp/eap_sim_db_%d-%d", getpid(), counter++);
+		    "/tmp/eap_sim_db_%d-%d-%s", getpid(), counter++,
+		    suffix_txt);
 	os_free(data->local_sock);
 	data->local_sock = os_strdup(addr.sun_path);
 	if (data->local_sock == NULL) {
