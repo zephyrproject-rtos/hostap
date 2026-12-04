@@ -18,6 +18,7 @@
 #include "includes.h"
 #include <sys/un.h>
 #ifdef CONFIG_SQLITE
+#include <fcntl.h>
 #include <sqlite3.h>
 #endif /* CONFIG_SQLITE */
 
@@ -141,6 +142,15 @@ static int db_table_create_reauth(sqlite3 *db)
 static sqlite3 * db_open(const char *db_file)
 {
 	sqlite3 *db;
+	int fd;
+
+	fd = open(db_file, O_CREAT, S_IRUSR | S_IWUSR);
+	if (fd < 0) {
+		wpa_printf(MSG_ERROR,
+			   "EAP-SIM DB: Failed to create file for database %s: %s",
+			   db_file, strerror(errno));
+	}
+	close(fd);
 
 	if (sqlite3_open(db_file, &db)) {
 		wpa_printf(MSG_ERROR, "EAP-SIM DB: Failed to open database "
