@@ -10627,8 +10627,9 @@ static struct wpabuf * wpas_p2p_nfc_handover(int ndef, struct wpabuf *wsc,
 
 	wpabuf_free(wsc);
 	wpabuf_free(p2p);
-	wpa_hexdump_buf(MSG_DEBUG,
-			"P2P: Generated NFC connection handover message", ret);
+	wpa_hexdump_buf_key(MSG_DEBUG,
+			    "P2P: Generated NFC connection handover message",
+			    ret);
 
 	if (ndef && ret) {
 		struct wpabuf *tmp;
@@ -10889,7 +10890,7 @@ static int wpas_p2p_nfc_connection_handover(struct wpa_supplicant *wpa_s,
 	os_memset(&params, 0, sizeof(params));
 	params.sel = sel;
 
-	wpa_hexdump_buf(MSG_DEBUG, "P2P: Received NFC tag payload", data);
+	wpa_hexdump_buf_key(MSG_DEBUG, "P2P: Received NFC tag payload", data);
 
 	pos = wpabuf_head(data);
 	end = pos + wpabuf_len(data);
@@ -10926,8 +10927,8 @@ static int wpas_p2p_nfc_connection_handover(struct wpa_supplicant *wpa_s,
 	params.p2p_len = len;
 	pos += len;
 
-	wpa_hexdump(MSG_DEBUG, "P2P: WSC attributes",
-		    params.wsc_attr, params.wsc_len);
+	wpa_hexdump_key(MSG_DEBUG, "P2P: WSC attributes",
+			params.wsc_attr, params.wsc_len);
 	wpa_hexdump(MSG_DEBUG, "P2P: P2P attributes",
 		    params.p2p_attr, params.p2p_len);
 	if (pos < end) {
@@ -11066,10 +11067,10 @@ int wpas_p2p_nfc_report_handover(struct wpa_supplicant *wpa_s, int init,
 
 	wpa_printf(MSG_DEBUG, "NFC: P2P connection handover reported");
 
-	wpa_hexdump_ascii(MSG_DEBUG, "NFC: Req",
-			  wpabuf_head(req), wpabuf_len(req));
-	wpa_hexdump_ascii(MSG_DEBUG, "NFC: Sel",
-			  wpabuf_head(sel), wpabuf_len(sel));
+	wpa_hexdump_ascii_key(MSG_DEBUG, "NFC: Req",
+			      wpabuf_head(req), wpabuf_len(req));
+	wpa_hexdump_ascii_key(MSG_DEBUG, "NFC: Sel",
+			      wpabuf_head(sel), wpabuf_len(sel));
 	if (forced_freq)
 		wpa_printf(MSG_DEBUG, "NFC: Forced freq %d", forced_freq);
 	tmp = ndef_parse_p2p(init ? sel : req);
