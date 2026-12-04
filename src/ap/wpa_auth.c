@@ -2012,8 +2012,10 @@ void wpa_receive(struct wpa_authenticator *wpa_auth,
 				wpa_auth_logger(wpa_auth, NULL, LOGGER_DEBUG,
 						"skip new GTK rekey - already in process");
 			else
-				wpa_rekey_gtk(wpa_get_primary_auth(wpa_auth),
-					      NULL);
+				eloop_register_timeout(
+					0, 0, wpa_rekey_gtk,
+					wpa_get_primary_auth(wpa_auth),
+					NULL);
 		}
 	} else {
 		/* Do not allow the same key replay counter to be reused. */
