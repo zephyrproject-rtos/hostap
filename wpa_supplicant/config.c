@@ -2923,7 +2923,7 @@ static const struct parse_data ssid_fields[] = {
 	{ INT_RANGE(fils_dh_group, 0, 65535) },
 #ifdef CONFIG_DPP
 	{ STR(dpp_connector) },
-	{ STR_LEN(dpp_netaccesskey) },
+	{ STR_LEN_KEY(dpp_netaccesskey) },
 	{ INT(dpp_netaccesskey_expiry) },
 	{ STR_LEN(dpp_csign) },
 	{ STR_LEN(dpp_pp_key) },
