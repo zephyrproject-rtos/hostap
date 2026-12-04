@@ -3326,6 +3326,41 @@ int wpa_drv_zep_get_inact_sec(void *priv, const u8 *addr)
 out:
 	return ret;
 }
+
+/* hostapd clears WLAN_STA_PENDING_POLL on the TX status of this frame, which
+ * the driver reports through the mgmt_tx_status callback. Without an ACK the
+ * station is disassociated for inactivity.
+ */
+static void wpa_drv_zep_poll_client(void *priv, const u8 *own_addr, const u8 *addr, int qos)
+{
+	struct {
+		struct ieee80211_hdr hdr;
+		u16 qos_ctl;
+	} STRUCT_PACKED nulldata;
+	size_t size;
+
+	os_memset(&nulldata, 0, sizeof(nulldata));
+
+	if (qos) {
+		nulldata.hdr.frame_control = IEEE80211_FC(WLAN_FC_TYPE_DATA,
+							  WLAN_FC_STYPE_QOS_NULL);
+		size = sizeof(nulldata);
+	} else {
+		nulldata.hdr.frame_control = IEEE80211_FC(WLAN_FC_TYPE_DATA,
+							  WLAN_FC_STYPE_NULLFUNC);
+		size = sizeof(struct ieee80211_hdr);
+	}
+
+	nulldata.hdr.frame_control |= host_to_le16(WLAN_FC_FROMDS);
+	os_memcpy(nulldata.hdr.IEEE80211_DA_FROMDS, addr, ETH_ALEN);
+	os_memcpy(nulldata.hdr.IEEE80211_BSSID_FROMDS, own_addr, ETH_ALEN);
+	os_memcpy(nulldata.hdr.IEEE80211_SA_FROMDS, own_addr, ETH_ALEN);
+
+	if (wpa_drv_zep_send_mlme(priv, (u8 *)&nulldata, size, 0, 0, NULL, 0, 0, 0, -1) < 0) {
+		wpa_printf(MSG_DEBUG, "%s: Failed to send poll frame to " MACSTR,
+			   __func__, MAC2STR(addr));
+	}
+}
 #endif /* CONFIG_AP */
 
 int wpa_drv_zep_dpp_listen(void *priv, bool enable)
@@ -3569,6 +3604,7 @@ const struct wpa_driver_ops wpa_driver_zep_ops = {
 	.sta_disassoc = wpa_drv_zep_sta_disassoc,
 	.sta_remove = wpa_drv_zep_sta_remove,
 	.get_inact_sec = wpa_drv_zep_get_inact_sec,
+	.poll_client = wpa_drv_zep_poll_client,
 #endif /* CONFIG_AP */
 	.dpp_listen = wpa_drv_zep_dpp_listen,
 	.remain_on_channel = wpa_drv_zep_remain_on_channel,
