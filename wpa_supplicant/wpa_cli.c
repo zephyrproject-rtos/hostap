@@ -4361,9 +4361,17 @@ static void print_help(const char *cmd)
 
 static int wpa_cli_edit_filter_history_cb(void *ctx, const char *cmd)
 {
-	const char *c, *delim;
-	int n;
+	const char *delim;
 	size_t len;
+	int count;
+	const struct wpa_cli_cmd *w_cmd, *match = NULL;
+
+	if (os_strncasecmp(cmd, "IFNAME=", 7) == 0) {
+		const char *pos = os_strchr(cmd, ' ');
+
+		if (pos)
+			cmd = pos + 1;
+	}
 
 	delim = os_strchr(cmd, ' ');
 	if (delim)
@@ -4371,12 +4379,25 @@ static int wpa_cli_edit_filter_history_cb(void *ctx, const char *cmd)
 	else
 		len = os_strlen(cmd);
 
-	for (n = 0; (c = wpa_cli_commands[n].cmd); n++) {
-		if (os_strncasecmp(cmd, c, len) == 0 && len == os_strlen(c))
-			return (wpa_cli_commands[n].flags &
-				cli_cmd_flag_sensitive);
+	count = 0;
+	w_cmd = wpa_cli_commands;
+	while (w_cmd->cmd) {
+		if (os_strncasecmp(w_cmd->cmd, cmd, len) == 0) {
+			match = w_cmd;
+			if (os_strlen(w_cmd->cmd) == len) {
+				/* we have an exact match */
+				count = 1;
+				break;
+			}
+			count++;
+		}
+		w_cmd++;
 	}
-	return 0;
+
+	if (count != 1 || !match)
+		return 1;
+
+	return (match->flags & cli_cmd_flag_sensitive);
 }
 
 
