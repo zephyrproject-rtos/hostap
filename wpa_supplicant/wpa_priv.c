@@ -159,6 +159,8 @@ static void wpa_priv_cmd_scan(struct wpa_priv_interface *iface,
 	params.num_ssids = scan->num_ssids;
 	for (i = 0; i < scan->num_ssids; i++) {
 		params.ssids[i].ssid = scan->ssids[i];
+		if (scan->ssid_lens[i] > SSID_MAX_LEN)
+			return;
 		params.ssids[i].ssid_len = scan->ssid_lens[i];
 	}
 
@@ -257,7 +259,8 @@ static void wpa_priv_cmd_authenticate(struct wpa_priv_interface *iface,
 	}
 
 	auth = buf;
-	if (sizeof(*auth) + auth->ie_len + auth->auth_data_len > len) {
+	if (auth->ie_len > 2000 || auth->auth_data_len > 2000 ||
+	    sizeof(*auth) + auth->ie_len + auth->auth_data_len > len) {
 		wpa_printf(MSG_DEBUG, "Authentication request overflow");
 		return;
 	}
@@ -272,6 +275,8 @@ static void wpa_priv_cmd_authenticate(struct wpa_priv_interface *iface,
 	params.auth_alg = auth->auth_alg;
 	for (i = 0; i < 4; i++) {
 		if (auth->wep_key_len[i]) {
+			if (auth->wep_key_len[i] > 16)
+				return;
 			params.wep_key[i] = auth->wep_key[i];
 			params.wep_key_len[i] = auth->wep_key_len[i];
 		}
@@ -310,7 +315,8 @@ static void wpa_priv_cmd_associate(struct wpa_priv_interface *iface,
 	}
 
 	assoc = buf;
-	if (sizeof(*assoc) + assoc->wpa_ie_len > len) {
+	if (assoc->wpa_ie_len > 2000 ||
+	    sizeof(*assoc) + assoc->wpa_ie_len > len) {
 		wpa_printf(MSG_DEBUG, "Association request overflow");
 		return;
 	}
@@ -405,6 +411,9 @@ static void wpa_priv_cmd_set_key(struct wpa_priv_interface *iface,
 	}
 
 	params = buf;
+	if (params->seq_len > sizeof(params->seq) ||
+	    params->key_len > sizeof(params->key))
+		return;
 
 	os_memset(&p, 0, sizeof(p));
 	p.ifname = iface->ifname;
