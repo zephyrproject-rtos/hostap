@@ -1709,19 +1709,30 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 		return -1;
 	}
 
+	if (wpabuf_tailroom(buf) < 2)
+		goto no_room;
 	wpabuf_put_le16(buf, sae->group); /* Finite Cyclic Group */
+
 	if (!sae->h2e && token) {
+		if (wpabuf_tailroom(buf) < wpabuf_len(token))
+			goto no_room;
 		wpabuf_put_buf(buf, token);
 		wpa_hexdump(MSG_DEBUG, "SAE: Anti-clogging token",
 			    wpabuf_head(token), wpabuf_len(token));
 	}
+
+	if (wpabuf_tailroom(buf) < (size_t) sae->tmp->prime_len)
+		goto no_room;
 	pos = wpabuf_put(buf, sae->tmp->prime_len);
 	if (crypto_bignum_to_bin(sae->tmp->own_commit_scalar, pos,
 				 sae->tmp->prime_len, sae->tmp->prime_len) < 0)
 		return -1;
 	wpa_hexdump(MSG_DEBUG, "SAE: own commit-scalar",
 		    pos, sae->tmp->prime_len);
+
 	if (sae->tmp->ec) {
+		if (wpabuf_tailroom(buf) < 2U * sae->tmp->prime_len)
+			goto no_room;
 		pos = wpabuf_put(buf, 2 * sae->tmp->prime_len);
 		if (crypto_ec_point_to_bin(sae->tmp->ec,
 					   sae->tmp->own_commit_element_ecc,
@@ -1732,6 +1743,8 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 		wpa_hexdump(MSG_DEBUG, "SAE: own commit-element(y)",
 			    pos + sae->tmp->prime_len, sae->tmp->prime_len);
 	} else {
+		if (wpabuf_tailroom(buf) < (size_t) sae->tmp->prime_len)
+			goto no_room;
 		pos = wpabuf_put(buf, sae->tmp->prime_len);
 		if (crypto_bignum_to_bin(sae->tmp->own_commit_element_ffc, pos,
 					 sae->tmp->prime_len,
@@ -1743,6 +1756,8 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 
 	if (identifier) {
 		/* Password Identifier element */
+		if (wpabuf_tailroom(buf) < 3 + identifier_len)
+			goto no_room;
 		wpabuf_put_u8(buf, WLAN_EID_EXTENSION);
 		wpabuf_put_u8(buf, 1 + identifier_len);
 		wpabuf_put_u8(buf, WLAN_EID_EXT_PASSWORD_IDENTIFIER);
@@ -1754,6 +1769,9 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 	if (sae->h2e && sae->tmp->own_rejected_groups) {
 		wpa_hexdump_buf(MSG_DEBUG, "SAE: own Rejected Groups",
 				sae->tmp->own_rejected_groups);
+		if (wpabuf_tailroom(buf) <
+		    3 + wpabuf_len(sae->tmp->own_rejected_groups))
+			goto no_room;
 		wpabuf_put_u8(buf, WLAN_EID_EXTENSION);
 		wpabuf_put_u8(buf,
 			      1 + wpabuf_len(sae->tmp->own_rejected_groups));
@@ -1762,6 +1780,8 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 	}
 
 	if (sae->h2e && token) {
+		if (wpabuf_tailroom(buf) < 3 + wpabuf_len(token))
+			goto no_room;
 		wpabuf_put_u8(buf, WLAN_EID_EXTENSION);
 		wpabuf_put_u8(buf, 1 + wpabuf_len(token));
 		wpabuf_put_u8(buf, WLAN_EID_EXT_ANTI_CLOGGING_TOKEN);
@@ -1774,6 +1794,8 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 	if (wpa_key_mgmt_sae_ext_key(sae->akmp)) {
 		u32 suite = wpa_akm_to_suite(sae->akmp);
 
+		if (wpabuf_tailroom(buf) < 3 + RSN_SELECTOR_LEN)
+			goto no_room;
 		wpabuf_put_u8(buf, WLAN_EID_EXTENSION);
 		wpabuf_put_u8(buf, 1 + RSN_SELECTOR_LEN);
 		wpabuf_put_u8(buf, WLAN_EID_EXT_AKM_SUITE_SELECTOR);
@@ -1783,6 +1805,9 @@ int sae_write_commit(struct sae_data *sae, struct wpabuf *buf,
 	}
 
 	return 0;
+no_room:
+	wpa_printf(MSG_INFO, "%s: Not enough room for commit", __func__);
+	return -1;
 }
 
 
@@ -2441,6 +2466,11 @@ int sae_write_confirm(struct sae_data *sae, struct wpabuf *buf)
 	}
 
 	hash_len = sae->tmp->kck_len;
+	if (wpabuf_tailroom(buf) < 2 + hash_len) {
+		wpa_printf(MSG_INFO, "%s: Not enough room for confirm",
+			   __func__);
+		return -1;
+	}
 
 	/* Send-Confirm */
 	if (sae->send_confirm < 0xffff)
