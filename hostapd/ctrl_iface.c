@@ -1185,7 +1185,8 @@ static int hostapd_ctrl_iface_set(struct hostapd_data *hapd, char *cmd)
 		return -1;
 	*value++ = '\0';
 
-	wpa_printf(MSG_DEBUG, "CTRL_IFACE SET '%s'='%s'", cmd, value);
+	wpa_printf(MSG_DEBUG, "CTRL_IFACE SET '%s'='%s'", cmd,
+		   wpa_debug_show_keys ? value : "[REMOVED]");
 	if (0) {
 #ifdef CONFIG_WPS_TESTING
 	} else if (os_strcasecmp(cmd, "wps_version_number") == 0) {
@@ -4779,7 +4780,10 @@ static void hostapd_ctrl_iface_receive(int sock, void *eloop_ctx,
 
 	if (os_strcmp(pos, "PING") == 0)
 		level = MSG_EXCESSIVE;
-	wpa_hexdump_ascii(level, "RX ctrl_iface", pos, res);
+	if (wpa_debug_show_keys)
+		wpa_hexdump_ascii(level, "RX ctrl_iface", pos, res);
+	else
+		wpa_printf(level, "RX ctrl_iface %u bytes", res);
 
 	reply_len = hostapd_ctrl_iface_receive_process(hapd, pos,
 						       reply, reply_size,
