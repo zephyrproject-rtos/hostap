@@ -341,7 +341,7 @@ static int scard_parse_fsp_templ(unsigned char *buf, size_t buf_len,
 		case USIM_TLV_PIN_STATUS_TEMPLATE:
 			wpa_hexdump(MSG_MSGDUMP, "SCARD: PIN Status Template "
 				    "DO TLV", pos, len);
-			if (len >= 2 && pos[0] == USIM_PS_DO_TAG &&
+			if (len >= 3 && pos[0] == USIM_PS_DO_TAG &&
 			    pos[1] >= 1 && ps_do) {
 				wpa_printf(MSG_DEBUG, "SCARD: PS_DO=0x%02x",
 					   pos[2]);
