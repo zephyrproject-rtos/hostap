@@ -522,8 +522,8 @@ static int eap_ttls_phase2_request_eap(struct eap_sm *sm,
 	if (*resp == NULL)
 		return -1;
 
-	wpa_hexdump_buf(MSG_DEBUG, "EAP-TTLS: AVP encapsulate EAP Response",
-			*resp);
+	wpa_hexdump_buf_key(MSG_DEBUG, "EAP-TTLS: AVP encapsulate EAP Response",
+			    *resp);
 	return eap_ttls_avp_encapsulate(resp, RADIUS_ATTR_EAP_MESSAGE, 1);
 }
 
