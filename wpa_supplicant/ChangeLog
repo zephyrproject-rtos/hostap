@@ -1,5 +1,18 @@
 ChangeLog for wpa_supplicant
 
+2026-12-07 - v2.12.2
+	* fix an issue where stapled OCSP validation might use freed memory
+	  when using OpenSSL
+	* fix IEEE 802.11s mesh use of SAE to avoid process termination when
+	  processing unexpected message sequences
+	* fix bounds checking in wpa_priv
+	* fix bounds checking in PCSC reading of a SIM card
+	* fix bounds checking in MACsec/PAE message debug printing
+	* reduce debug logging of sensitive information without -K on the
+	  command line
+	* filter out more potentially sensitive commands from wpa_cli
+	  history file
+
 2026-12-02 - v2.12.1
 	* fix issues in SAE processing that could result in process
 	  termination or use of freed memory and double freeing a heap

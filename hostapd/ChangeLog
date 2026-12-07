@@ -1,5 +1,15 @@
 ChangeLog for hostapd
 
+2026-12-07 - v2.12.2
+	* fix a likely theoretical case of use of freed memory in group key
+	  rekeying
+	* fix bounds checking in MACsec/PAE message debug printing
+	* reduce debug logging of sensitive information without -K on the
+	  command line
+	* fix various security issues in testing tools
+	  (only applicable with CONFIG_OPTIONS_TESTING=y, EAP-SIM DB, and
+	  hlr_auc_gw)
+
 2026-12-02 - v2.12.1
 	* EAP-TTLS: fix bounds checking for AVPs to avoid reading beyond the
 	  end of a buffer, fix a potential double free on unexpected
