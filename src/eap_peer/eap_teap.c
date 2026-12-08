@@ -153,8 +153,8 @@ static int eap_teap_derive_msk(struct eap_teap_data *data)
 {
 	wpa_printf(MSG_DEBUG, "EAP-TEAP: Derive MSK/EMSK (n=%d)",
 		   data->simck_idx);
-	wpa_hexdump(MSG_DEBUG, "EAP-TEAP: S-IMCK[n]", data->simck,
-		    EAP_TEAP_SIMCK_LEN);
+	wpa_hexdump_key(MSG_DEBUG, "EAP-TEAP: S-IMCK[n]", data->simck,
+			EAP_TEAP_SIMCK_LEN);
 
 	if (eap_teap_derive_eap_msk(data->tls_cs, data->simck,
 				    data->key_data) < 0 ||
@@ -1065,7 +1065,8 @@ send_resp:
 	if (!resp)
 		return 0;
 
-	wpa_hexdump_buf(MSG_DEBUG, "EAP-TEAP: Encrypting Phase 2 data", resp);
+	wpa_hexdump_buf_key(MSG_DEBUG, "EAP-TEAP: Encrypting Phase 2 data",
+			    resp);
 	if (eap_peer_tls_encrypt(sm, &data->ssl, EAP_TYPE_TEAP,
 				 data->teap_version, identifier,
 				 resp, out_data)) {
@@ -1122,8 +1123,8 @@ static int eap_teap_decrypt(struct eap_sm *sm, struct eap_teap_data *data,
 		return res;
 
 continue_req:
-	wpa_hexdump_buf(MSG_MSGDUMP, "EAP-TEAP: Decrypted Phase 2 TLV(s)",
-			in_decrypted);
+	wpa_hexdump_buf_key(MSG_MSGDUMP, "EAP-TEAP: Decrypted Phase 2 TLV(s)",
+			    in_decrypted);
 
 	if (wpabuf_len(in_decrypted) < 4) {
 		wpa_printf(MSG_INFO,

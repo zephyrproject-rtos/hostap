@@ -22,6 +22,7 @@
 #include "crypto/sha384.h"
 #include "crypto/sha512.h"
 #include "crypto/random.h"
+#include "radius/radius_das.h"
 #include "ap_config.h"
 #include "ieee802_11.h"
 #include "wmm.h"
@@ -664,12 +665,12 @@ static int wpa_ft_action_send(struct wpa_authenticator *wpa_auth,
 
 static const u8 * wpa_ft_get_psk(struct wpa_authenticator *wpa_auth,
 				 const u8 *addr, const u8 *p2p_dev_addr,
-				 const u8 *prev_psk)
+				 const u8 *prev_psk, int *vlan_id)
 {
 	if (wpa_auth->cb->get_psk == NULL)
 		return NULL;
 	return wpa_auth->cb->get_psk(wpa_auth->cb_ctx, addr, p2p_dev_addr,
-				     prev_psk, NULL, NULL);
+				     prev_psk, NULL, vlan_id);
 }
 
 
@@ -1337,6 +1338,106 @@ void wpa_ft_pmk_cache_deinit(struct wpa_ft_pmk_cache *cache)
 		wpa_ft_free_pmk_r1(r1);
 
 	os_free(cache);
+}
+
+
+static bool wpa_ft_pmk_r0_match(struct wpa_ft_pmk_r0_sa *r0,
+				const struct radius_das_attrs *attr)
+{
+	if (attr->sta_addr && ether_addr_equal(attr->sta_addr, r0->spa))
+		return true;
+
+	/* TODO: attr->acct_multi_session_id */
+
+	if (attr->cui && r0->radius_cui &&
+	    attr->cui_len == r0->radius_cui_len &&
+	    os_memcmp(attr->cui, r0->radius_cui, attr->cui_len) == 0)
+		return true;
+
+	if (attr->user_name && r0->identity &&
+	    attr->user_name_len == r0->identity_len &&
+	    os_memcmp(attr->user_name, r0->identity, attr->user_name_len) == 0)
+		return true;
+
+	return false;
+}
+
+
+static bool wpa_ft_pmk_r1_match(struct wpa_ft_pmk_r1_sa *r1,
+				const struct radius_das_attrs *attr)
+{
+	bool match = false;
+
+	if (attr->sta_addr) {
+		if (!ether_addr_equal(attr->sta_addr, r1->spa))
+			return false;
+		match = true;
+	}
+
+	/* TODO: attr->acct_multi_session_id */
+
+	if (attr->cui) {
+		if (!(r1->radius_cui &&
+		      attr->cui_len == r1->radius_cui_len &&
+		      os_memcmp(attr->cui, r1->radius_cui, attr->cui_len) == 0))
+			return false;
+		match = true;
+	}
+
+	if (attr->user_name) {
+		if (!(r1->identity &&
+		      attr->user_name_len == r1->identity_len &&
+		      os_memcmp(attr->user_name, r1->identity,
+				attr->user_name_len) == 0))
+		return false;
+		match = true;
+	}
+
+	return match;
+}
+
+
+bool wpa_ft_pmk_cache_radius_das_disconnect(struct wpa_ft_pmk_cache *cache,
+					    const struct radius_das_attrs *attr)
+{
+	struct wpa_ft_pmk_r0_sa *r0, *r0prev;
+	struct wpa_ft_pmk_r1_sa *r1, *r1prev;
+	bool found = false;
+
+	if (!cache || attr->acct_session_id)
+		return false;
+
+	dl_list_for_each_safe(r0, r0prev, &cache->pmk_r0,
+			      struct wpa_ft_pmk_r0_sa, list) {
+		if (wpa_ft_pmk_r0_match(r0, attr)) {
+			wpa_printf(MSG_DEBUG, "FT: Removing PMK-R0 entry for "
+				   MACSTR, MAC2STR(r0->spa));
+			found = true;
+			wpa_ft_free_pmk_r0(r0);
+		}
+	}
+
+	dl_list_for_each_safe(r1, r1prev, &cache->pmk_r1,
+			      struct wpa_ft_pmk_r1_sa, list) {
+		if (wpa_ft_pmk_r1_match(r1, attr)) {
+			wpa_printf(MSG_DEBUG, "FT: Removing PMK-R1 entry for "
+				   MACSTR, MAC2STR(r1->spa));
+			found = true;
+			wpa_ft_free_pmk_r1(r1);
+		}
+	}
+
+	return found;
+}
+
+
+void wpa_ft_pmk_cache_remove(struct wpa_ft_pmk_cache *cache, const u8 *sta_addr)
+{
+	struct radius_das_attrs attr;
+
+	os_memset(&attr, 0, sizeof(attr));
+	attr.sta_addr = sta_addr;
+	wpa_ft_pmk_cache_radius_das_disconnect(cache, &attr);
 }
 
 
@@ -2336,7 +2437,7 @@ static u8 * wpa_ft_igtk_subelem(struct wpa_state_machine *sm, size_t *len)
 		 * Provide unique random IGTK to each STA to prevent use of
 		 * IGTK in the BSS.
 		 */
-		if (random_get_bytes(stub_igtk, igtk_len / 8) < 0) {
+		if (random_get_bytes(stub_igtk, igtk_len) < 0) {
 			os_free(subelem);
 			return NULL;
 		}
@@ -2415,8 +2516,14 @@ static u8 * wpa_ft_process_rdie(struct wpa_state_machine *sm,
 		   id, descr_count);
 	wpa_hexdump(MSG_MSGDUMP, "FT: Resource descriptor IE(s)",
 		    ies, ies_len);
+	if (descr_count == 0 ||
+	    ieee802_11_ie_count(ies, ies_len) < descr_count) {
+		wpa_printf(MSG_DEBUG,
+			   "FT: Ignore invalid resource request with no (or incomplete) Resource Descriptors");
+		return pos;
+	}
 
-	if (end - pos < (int) sizeof(*rdie)) {
+	if (end - pos < 2 + (int) sizeof(*rdie)) {
 		wpa_printf(MSG_ERROR, "FT: Not enough room for response RDIE");
 		return pos;
 	}
@@ -2431,9 +2538,7 @@ static u8 * wpa_ft_process_rdie(struct wpa_state_machine *sm,
 
 	if (ieee802_11_parse_elems((u8 *) ies, ies_len, &parse, 1) ==
 	    ParseFailed) {
-		wpa_printf(MSG_DEBUG, "FT: Failed to parse request IEs");
-		rdie->status_code =
-			host_to_le16(WLAN_STATUS_UNSPECIFIED_FAILURE);
+		wpa_printf(MSG_DEBUG, "FT: Failed to parse request elements - ignore Resource Request");
 		return pos;
 	}
 
@@ -2769,13 +2874,11 @@ u8 * wpa_sm_write_assoc_resp_ies(struct wpa_state_machine *sm, u8 *pos,
 
 	ric_start = pos;
 	if (wpa_ft_parse_ies(req_ies, req_ies_len, &parse,
-			     sm->wpa_key_mgmt, false) == 0 && parse.ric) {
+			     sm->wpa_key_mgmt, false) == 0 && parse.ric &&
+	    auth_alg == WLAN_AUTH_FT) {
 		pos = wpa_ft_process_ric(sm, pos, end, parse.ric,
 					 parse.ric_len);
-		if (auth_alg == WLAN_AUTH_FT)
-			*elem_count +=
-				ieee802_11_ie_count(ric_start,
-						    pos - ric_start);
+		*elem_count += ieee802_11_ie_count(ric_start, pos - ric_start);
 	}
 	if (ric_start == pos)
 		ric_start = NULL;
@@ -2951,12 +3054,13 @@ static int wpa_ft_psk_pmk_r1(struct wpa_state_machine *sm,
 	const u8 *ssid = wpa_auth->conf.ssid;
 	size_t ssid_len = wpa_auth->conf.ssid_len;
 	int pairwise;
+	int vlan_id = 0;
 
 	pairwise = sm->pairwise;
 
 	for (;;) {
 		pmk = wpa_ft_get_psk(wpa_auth, sm->addr, sm->p2p_dev_addr,
-				     pmk);
+				     pmk, &vlan_id);
 		if (pmk == NULL)
 			break;
 
@@ -2978,6 +3082,16 @@ static int wpa_ft_psk_pmk_r1(struct wpa_state_machine *sm,
 			*out_pairwise = pairwise;
 		os_memcpy(sm->PMK, pmk, PMK_LEN);
 		sm->pmk_len = PMK_LEN;
+#ifndef CONFIG_NO_VLAN
+		if (out_vlan && vlan_id) {
+			/* The VLAN ID of the PSK replaces the VLAN of the STA
+			 * as in wpa_auth_update_vlan() after the 4-way
+			 * handshake. */
+			os_memset(out_vlan, 0, sizeof(*out_vlan));
+			out_vlan->notempty = 1;
+			out_vlan->untagged = vlan_id;
+		} else
+#endif /* CONFIG_NO_VLAN */
 		if (out_vlan &&
 		    wpa_ft_get_vlan(sm->wpa_auth, sm->addr, out_vlan) < 0) {
 			wpa_printf(MSG_DEBUG, "FT: vlan not available for STA "

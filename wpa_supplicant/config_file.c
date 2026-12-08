@@ -12,6 +12,7 @@
 
 #include "includes.h"
 #include <sys/stat.h>
+#include <fcntl.h>
 
 #include "common.h"
 #include "config.h"
@@ -770,6 +771,19 @@ static void write_mka_ckn(FILE *f, struct wpa_ssid *ssid)
 #endif /* CONFIG_MACSEC */
 
 
+#ifdef CONFIG_PASN
+static void write_pasn_groups(FILE *f, struct wpa_ssid *ssid)
+{
+	char *value = wpa_config_get(ssid, "pasn_groups");
+
+	if (!value)
+		return;
+	fprintf(f, "\tpasn_groups=%s\n", value);
+	os_free(value);
+}
+#endif /* CONFIG_PASN */
+
+
 static void wpa_config_write_network(FILE *f, struct wpa_ssid *ssid,
 				     struct wpa_config *config)
 {
@@ -1043,6 +1057,9 @@ static void wpa_config_write_network(FILE *f, struct wpa_ssid *ssid,
 #endif /* CONFIG_IEEE8021X_AUTH */
 	INT_DEF(drop_unicast_ip_in_l2_multicast, 1);
 	INT_DEF(always_use_proxy_arp, 0);
+#ifdef CONFIG_PASN
+	write_pasn_groups(f, ssid);
+#endif /* CONFIG_PASN */
 #undef STR
 #undef INT
 #undef INT_DEF
@@ -1842,6 +1859,11 @@ static void wpa_config_write_identity(FILE *f, struct wpa_dev_ik *dev_ik)
 #endif /* CONFIG_NO_CONFIG_WRITE */
 
 
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || \
+	defined(__APPLE__) || defined(__OpenBSD__)
+#define WPAS_CONFIG_USE_OPEN
+#endif
+
 int wpa_config_write(const char *name, struct wpa_config *config)
 {
 #ifndef CONFIG_NO_CONFIG_WRITE
@@ -1857,7 +1879,11 @@ int wpa_config_write(const char *name, struct wpa_config *config)
 	size_t tmp_len, prefix_len, suffix_len;
 	char *tmp_name;
 	struct stat file_stat;
+#ifdef WPAS_CONFIG_USE_OPEN
+	int fd;
+#else /* WPAS_CONFIG_USE_OPEN */
 	mode_t prev;
+#endif /* WPAS_CONFIG_USE_OPEN */
 	u8 suffix[8];
 
 	if (!name) {
@@ -1880,9 +1906,20 @@ int wpa_config_write(const char *name, struct wpa_config *config)
 			 suffix, sizeof(suffix));
 	name = tmp_name;
 
+#ifdef WPAS_CONFIG_USE_OPEN
+	fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
+		  S_IRUSR | S_IWUSR);
+	if (fd < 0) {
+		wpa_printf(MSG_DEBUG, "Failed to create '%s'", name);
+		os_free(tmp_name);
+		return -1;
+	}
+	f = fdopen(fd, "w");
+#else /* WPAS_CONFIG_USE_OPEN */
 	prev = umask(S_IRWXG | S_IRWXO);
 	f = fopen(name, "w");
 	umask(prev);
+#endif /* WPAS_CONFIG_USE_OPEN */
 	if (f == NULL) {
 		wpa_printf(MSG_DEBUG, "Failed to open '%s' for writing", name);
 		os_free(tmp_name);
@@ -1938,7 +1975,12 @@ int wpa_config_write(const char *name, struct wpa_config *config)
 
 	os_fdatasync(f);
 
-	fclose(f);
+	if (fclose(f) != 0) {
+		wpa_printf(MSG_DEBUG,
+			   "fclose() failed ton temporary configuration file: %s",
+			   strerror(errno));
+		ret = -1;
+	}
 
 #ifdef ANDROID
 	if (!ret)

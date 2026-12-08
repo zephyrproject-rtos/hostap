@@ -675,6 +675,8 @@ static int wpa_driver_ndis_get_ssid(void *priv, u8 *ssid)
 		}
 		return -1;
 	}
+	if (buf.SsidLength > SSID_MAX_LEN)
+		return -1;
 	os_memcpy(ssid, buf.Ssid, buf.SsidLength);
 	return buf.SsidLength;
 }
@@ -1438,7 +1440,8 @@ static int wpa_driver_ndis_get_associnfo(struct wpa_driver_ndis_data *drv)
 	for (i = 0; i < b->NumberOfItems; i++) {
 		NDIS_WLAN_BSSID_EX *bss = (NDIS_WLAN_BSSID_EX *) pos;
 		if (ether_addr_equal(drv->bssid, bss->MacAddress) &&
-		    bss->IELength > sizeof(NDIS_802_11_FIXED_IEs)) {
+		    bss->IELength > sizeof(NDIS_802_11_FIXED_IEs) &&
+		    bss->IELength <= ((char *) b + blen) - (char *) bss->IEs) {
 			data.assoc_info.beacon_ies =
 				((u8 *) bss->IEs) +
 				sizeof(NDIS_802_11_FIXED_IEs);

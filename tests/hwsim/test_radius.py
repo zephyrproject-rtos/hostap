@@ -24,8 +24,8 @@ from test_ap_hs20 import build_dhcp_ack
 from test_ap_ft import ft_params1
 from test_eap_proto import add_message_authenticator_attr, build_message_auth
 
-def connect(dev, ssid, wait_connect=True):
-    dev.connect(ssid, key_mgmt="WPA-EAP", scan_freq="2412",
+def connect(dev, ssid, wait_connect=True, key_mgmt="WPA-EAP"):
+    dev.connect(ssid, key_mgmt=key_mgmt, scan_freq="2412",
                 eap="PSK", identity="psk.user@example.com",
                 password_hex="0123456789abcdef0123456789abcdef",
                 wait_connect=wait_connect)
@@ -806,6 +806,73 @@ def test_radius_das_disconnect(dev, apdev):
     req = radius_das.DisconnectPacket(dict=dict, secret=b"secret",
                                       NAS_IP_Address="127.0.0.1",
                                       NAS_Identifier="nas.example.com",
+                                      Calling_Station_Id=addr,
+                                      Event_Timestamp=int(time.time()))
+    send_and_check_reply(srv, req, pyrad.packet.DisconnectNAK, error_cause=503)
+
+def test_radius_das_disconnect_ft(dev, apdev):
+    """RADIUS Dynamic Authorization Extensions - Disconnect when using FT"""
+    try:
+        import pyrad.client
+        import pyrad.packet
+        import pyrad.dictionary
+        import radius_das
+    except ImportError:
+        raise HwsimSkip("No pyrad modules available")
+
+    params = ft_params1(ssid="radius-das")
+    params.update(hostapd.radius_params())
+    params['wpa_key_mgmt'] = "FT-EAP"
+    params["ieee8021x"] = "1"
+    params['radius_das_port'] = "3799"
+    params['radius_das_client'] = "127.0.0.1 secret"
+    params['radius_das_require_event_timestamp'] = "1"
+    params['own_ip_addr'] = "127.0.0.1"
+    params['nas_identifier'] = "nas.example.com"
+    hapd = hostapd.add_ap(apdev[0], params)
+    connect(dev[0], "radius-das", key_mgmt="FT-EAP")
+    hapd.wait_sta(addr=dev[0].own_addr())
+
+    addr = dev[0].own_addr()
+
+    dict = pyrad.dictionary.Dictionary("dictionary.radius")
+
+    srv = pyrad.client.Client(server="127.0.0.1", acctport=3799,
+                              secret=b"secret", dict=dict)
+    srv.retries = 1
+    srv.timeout = 1
+
+    logger.info("Disconnect-Request with matching Calling-Station-Id")
+    req = radius_das.DisconnectPacket(dict=dict, secret=b"secret",
+                                      NAS_IP_Address="127.0.0.1",
+                                      Calling_Station_Id=addr,
+                                      Event_Timestamp=int(time.time()))
+    send_and_check_reply(srv, req, pyrad.packet.DisconnectACK)
+
+    dev[0].wait_disconnected(timeout=10)
+    hapd.wait_sta_disconnect(addr=addr)
+    ev = dev[0].wait_event(["CTRL-EVENT-EAP-STARTED", "CTRL-EVENT-CONNECTED"])
+    if ev is None:
+        raise Exception("Timeout while waiting for re-connection")
+    if "CTRL-EVENT-EAP-STARTED" not in ev:
+        raise Exception("Unexpected skipping of EAP authentication in reconnection")
+    dev[0].wait_connected(timeout=10, error="Re-connection timed out")
+    hapd.wait_sta(addr=addr)
+
+    dev[0].request("DISCONNECT")
+    dev[0].wait_disconnected()
+    hapd.wait_sta_disconnect()
+
+    logger.info("Disconnect-Request with matching Calling-Station-Id")
+    req = radius_das.DisconnectPacket(dict=dict, secret=b"secret",
+                                      NAS_IP_Address="127.0.0.1",
+                                      Calling_Station_Id=addr,
+                                      Event_Timestamp=int(time.time()))
+    send_and_check_reply(srv, req, pyrad.packet.DisconnectACK)
+
+    logger.info("Disconnect-Request with matching Calling-Station-Id but no remaining cached PMK-R0/PMK-R1")
+    req = radius_das.DisconnectPacket(dict=dict, secret=b"secret",
+                                      NAS_IP_Address="127.0.0.1",
                                       Calling_Station_Id=addr,
                                       Event_Timestamp=int(time.time()))
     send_and_check_reply(srv, req, pyrad.packet.DisconnectNAK, error_cause=503)
