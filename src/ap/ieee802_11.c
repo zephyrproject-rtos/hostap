@@ -601,6 +601,18 @@ static bool in_mac_addr_list(const u8 *list, unsigned int num, const u8 *addr)
 }
 
 
+static void remove_from_mac_addr_list(u8 *list, unsigned int num,
+				      const u8 *addr)
+{
+	unsigned int i;
+
+	for (i = 0; list && i < num; i++) {
+		if (ether_addr_equal(&list[i * ETH_ALEN], addr))
+			os_memset(&list[i * ETH_ALEN], 0, ETH_ALEN);
+	}
+}
+
+
 static struct sae_password_entry *
 sae_password_find_pw(struct hostapd_data *hapd, struct sta_info *sta)
 {
@@ -706,7 +718,7 @@ static void sae_password_track_success(struct hostapd_data *hapd,
 static bool sae_password_track_fail(struct hostapd_data *hapd,
 				    struct sta_info *sta)
 {
-	struct sae_password_entry *pw;
+	struct sae_password_entry *pw, *tmp;
 
 	if (!hapd->conf->sae_track_password)
 		return false;
@@ -715,10 +727,22 @@ static bool sae_password_track_fail(struct hostapd_data *hapd,
 	if (!pw)
 		return false;
 
+	/* The STA may have been given another password after it used this one,
+	 * so do not select this one for it based on the earlier success
+	 * anymore. */
+	remove_from_mac_addr_list(pw->success_mac, pw->num_success_mac,
+				  sta->addr);
+
+	/* What is tracked for the STA changes here, so select the password
+	 * for its next attempt again instead of reusing the PWE of this one.
+	 */
+	if (sta->sae && sta->sae->tmp)
+		sta->sae->tmp->try_other_password = 1;
+
 	if (in_mac_addr_list(pw->fail_mac,
 			     pw->num_fail_mac,
 			     sta->addr))
-		return is_other_sae_password(hapd, sta, pw);
+		goto out;
 
 	if (!pw->fail_mac) {
 		pw->fail_mac = os_zalloc(hapd->conf->sae_track_password *
@@ -732,7 +756,18 @@ static bool sae_password_track_fail(struct hostapd_data *hapd,
 		  ETH_ALEN);
 	pw->next_fail_mac = (pw->next_fail_mac + 1) % pw->num_fail_mac;
 
-	return is_other_sae_password(hapd, sta, pw);
+out:
+	if (is_other_sae_password(hapd, sta, pw))
+		return true;
+
+	/* No password is left to try for the STA. Forget its failures so that
+	 * all passwords are tried again from its next attempt on, e.g., after
+	 * a mistyped password was corrected. */
+	for (tmp = hapd->conf->sae_passwords; tmp; tmp = tmp->next)
+		remove_from_mac_addr_list(tmp->fail_mac, tmp->num_fail_mac,
+					  sta->addr);
+
+	return false;
 }
 
 
@@ -1830,6 +1865,26 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
 				resp = WLAN_STATUS_UNSPECIFIED_FAILURE;
 				goto reply;
 			}
+
+			/*
+			 * A valid anti-clogging token request is a response to
+			 * the Commit message we sent, so it uses the group of
+			 * that Commit message and arrives while the Commit
+			 * message is still outstanding. Do not allow an
+			 * unprotected frame to reset an accepted SAE instance
+			 * or to change the group, since a group change clears
+			 * the own commit-scalar that would need to be resent
+			 * here.
+			 */
+			if (sta->sae->state == SAE_ACCEPTED ||
+			    WPA_GET_LE16(pos) != sta->sae->group ||
+			    !sta->sae->tmp->own_commit_scalar) {
+				wpa_printf(MSG_DEBUG,
+					   "SAE: Ignore unexpected anti-clogging token request from "
+					   MACSTR, MAC2STR(sta->addr));
+				return;
+			}
+
 			resp = sae_group_allowed(sta->sae, groups,
 						 WPA_GET_LE16(pos));
 			if (resp != WLAN_STATUS_SUCCESS) {
@@ -1838,6 +1893,18 @@ static void handle_auth_sae(struct hostapd_data *hapd, struct sta_info *sta,
 				goto reply;
 			}
 			pos += sizeof(le16);
+
+			/*
+			 * SAE_COMMIT_MAX_LEN leaves room for 255 octets of
+			 * token, including the three octet container header
+			 * used with H2E.
+			 */
+			if (end - pos > 252) {
+				wpa_printf(MSG_DEBUG,
+					   "SAE: Ignore anti-clogging token request with too long token from "
+					   MACSTR, MAC2STR(sta->addr));
+				return;
+			}
 
 			wpabuf_free(sta->sae->tmp->anti_clogging_token);
 			sta->sae->tmp->anti_clogging_token =
@@ -4090,7 +4157,7 @@ static void handle_auth_pasn(struct hostapd_data *hapd, struct sta_info *sta,
 #ifdef CONFIG_P2P
 	struct ieee802_11_elems elems;
 
-	if (len < 24) {
+	if (len < offsetof(struct ieee80211_mgmt, u.auth.variable)) {
 		wpa_printf(MSG_DEBUG, "PASN: Too short Management frame");
 		return;
 	}
@@ -6611,13 +6678,13 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 			   int omit_rsnxe)
 {
 	int send_len;
-	u8 *buf;
+	u8 *buf, *end;
 	size_t buflen;
 	struct ieee80211_mgmt *reply;
 	u8 *p;
 	u16 res = WLAN_STATUS_SUCCESS;
 
-	buflen = sizeof(struct ieee80211_mgmt) + 1024;
+	buflen = sizeof(struct ieee80211_mgmt) + 1224;
 #ifdef CONFIG_FILS
 	if (sta && sta->fils_hlp_resp)
 		buflen += wpabuf_len(sta->fils_hlp_resp);
@@ -6638,8 +6705,11 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 		buflen += 3 + sizeof(struct ieee80211_eht_operation);
 		if (hapd->iconf->punct_bitmap)
 			buflen += EHT_OPER_DISABLED_SUBCHAN_BITMAP_SIZE;
-		if (ap_sta_is_mld(hapd, sta))
+		if (ap_sta_is_mld(hapd, sta)) {
 			buflen += hostapd_eid_eht_ml_tid_to_link_map_len(hapd);
+			buflen += hostapd_eid_eht_basic_ml_len(hapd, sta,
+							       false, true);
+		}
 	}
 #endif /* CONFIG_IEEE80211BE */
 
@@ -6648,6 +6718,7 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 		res = WLAN_STATUS_UNSPECIFIED_FAILURE;
 		goto done;
 	}
+	end = buf + buflen;
 	reply = (struct ieee80211_mgmt *) buf;
 	reply->frame_control =
 		IEEE80211_FC(WLAN_FC_TYPE_MGMT,
@@ -6672,24 +6743,35 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	p = hostapd_eid_ext_supp_rates(hapd, p);
 
 	/* Radio measurement capabilities */
-	p = hostapd_eid_rm_enabled_capab(hapd, p, buf + buflen - p);
+	p = hostapd_eid_rm_enabled_capab(hapd, p, end - p);
 
 #ifdef CONFIG_MBO
 	if (status_code == WLAN_STATUS_DENIED_POOR_CHANNEL_CONDITIONS &&
 	    rssi != 0) {
 		int delta = hapd->iconf->rssi_reject_assoc_rssi - rssi;
 
-		p = hostapd_eid_mbo_rssi_assoc_rej(hapd, p, buf + buflen - p,
-						   delta);
+		p = hostapd_eid_mbo_rssi_assoc_rej(hapd, p, end - p, delta);
 	}
 #endif /* CONFIG_MBO */
 
 #ifdef CONFIG_IEEE80211R_AP
 	if (sta && status_code == WLAN_STATUS_SUCCESS) {
+		size_t left = end - p;
+
+		/* Try to minimize risk of running out of room for additional
+		 * elements after the FT related ones. */
+		if (left < 200) {
+			wpa_printf(MSG_DEBUG,
+				   "FT: Not enough room for (Re)Association Response frame elements");
+			res = WLAN_STATUS_UNSPECIFIED_FAILURE;
+			goto done;
+		}
+		left -= 200;
+
 		/* IEEE 802.11r: Mobility Domain Information, Fast BSS
 		 * Transition Information, RSN, [RIC Response] */
 		p = wpa_sm_write_assoc_resp_ies(sta->wpa_sm, p,
-						buf + buflen - p,
+						left,
 						sta->auth_alg, ies, ies_len,
 						omit_rsnxe, reassoc,
 						sta->vlan_id);
@@ -6706,8 +6788,7 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	    (sta->auth_alg == WLAN_AUTH_FILS_SK ||
 	     sta->auth_alg == WLAN_AUTH_FILS_SK_PFS ||
 	     sta->auth_alg == WLAN_AUTH_FILS_PK))
-		p = wpa_auth_write_assoc_resp_fils(sta->wpa_sm, p,
-						   buf + buflen - p);
+		p = wpa_auth_write_assoc_resp_fils(sta->wpa_sm, p, end - p);
 #endif /* CONFIG_FILS */
 
 #ifdef CONFIG_OWE
@@ -6717,11 +6798,11 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	      hapd->conf->rsn_override_key_mgmt_2) &
 	     WPA_KEY_MGMT_OWE))
 		p = wpa_auth_write_assoc_resp_owe(sta->wpa_sm, p,
-						  buf + buflen - p);
+						  end - p);
 #endif /* CONFIG_OWE */
 
 	if (sta && status_code == WLAN_STATUS_ASSOC_REJECTED_TEMPORARILY)
-		p = hostapd_eid_assoc_comeback_time(hapd, sta, p);
+		p = hostapd_eid_assoc_comeback_time(hapd, sta, p, end);
 
 	p = hostapd_eid_ht_capabilities(hapd, p);
 	p = hostapd_eid_ht_operation(hapd, p);
@@ -6777,8 +6858,7 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 
 #ifdef CONFIG_TESTING_OPTIONS
 	if (hapd->conf->rsnxe_override_ft &&
-	    buf + buflen - p >=
-	    (long int) wpabuf_len(hapd->conf->rsnxe_override_ft) &&
+	    end - p >= (long int) wpabuf_len(hapd->conf->rsnxe_override_ft) &&
 	    sta && sta->auth_alg == WLAN_AUTH_FT) {
 		wpa_printf(MSG_DEBUG, "TESTING: RSNXE FT override");
 		os_memcpy(p, wpabuf_head(hapd->conf->rsnxe_override_ft),
@@ -6788,7 +6868,7 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	}
 #endif /* CONFIG_TESTING_OPTIONS */
 	if (!omit_rsnxe)
-		p = hostapd_eid_rsnxe(hapd, p, buf + buflen - p);
+		p = hostapd_eid_rsnxe(hapd, p, end - p);
 #ifdef CONFIG_TESTING_OPTIONS
 rsnxe_done:
 #endif /* CONFIG_TESTING_OPTIONS */
@@ -6913,7 +6993,7 @@ rsnxe_done:
 #endif /* CONFIG_PMKSA_PRIVACY */
 
 		p = wpa_auth_write_assoc_resp_eppke(sta->wpa_sm, p,
-						    buf + buflen - p,
+						    end - p,
 						    ap_sta_is_mld(hapd, sta));
 	}
 #endif /* CONFIG_ENC_ASSOC */
@@ -6950,7 +7030,7 @@ rsnxe_done:
 #endif /* CONFIG_WPS */
 
 	if (sta && (sta->flags & WLAN_STA_MULTI_AP))
-		p = hostapd_eid_multi_ap(hapd, p, buf + buflen - p);
+		p = hostapd_eid_multi_ap(hapd, p, end - p);
 
 #ifdef CONFIG_P2P
 	if (sta && sta->p2p_ie && hapd->p2p_group) {
@@ -6982,11 +7062,10 @@ rsnxe_done:
 		p = hostapd_eid_p2p_manage(hapd, p);
 #endif /* CONFIG_P2P_MANAGER */
 
-	p = hostapd_eid_mbo(hapd, p, buf + buflen - p);
+	p = hostapd_eid_mbo(hapd, p, end - p);
 
 	if (hapd->conf->assocresp_elements &&
-	    (size_t) (buf + buflen - p) >=
-	    wpabuf_len(hapd->conf->assocresp_elements)) {
+	    (size_t) (end - p) >= wpabuf_len(hapd->conf->assocresp_elements)) {
 		os_memcpy(p, wpabuf_head(hapd->conf->assocresp_elements),
 			  wpabuf_len(hapd->conf->assocresp_elements));
 		p += wpabuf_len(hapd->conf->assocresp_elements);
@@ -8050,7 +8129,7 @@ static int handle_action(struct hostapd_data *hapd,
 #endif /* CONFIG_DPP */
 #ifdef CONFIG_NAN_USD
 		if (mgmt->u.action.category == WLAN_ACTION_PUBLIC &&
-		    len >= IEEE80211_HDRLEN + 5 &&
+		    len >= IEEE80211_HDRLEN + 6 &&
 		    mgmt->u.action.u.vs_public_action.action ==
 		    WLAN_PA_VENDOR_SPECIFIC &&
 		    WPA_GET_BE24(mgmt->u.action.u.vs_public_action.oui) ==

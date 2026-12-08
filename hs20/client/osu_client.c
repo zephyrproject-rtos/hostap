@@ -811,8 +811,7 @@ static void set_pps_cred_username(struct hs20_osu_client *ctx, int id,
 	char *str = xml_node_get_text(ctx->xml, node);
 	if (str == NULL)
 		return;
-	wpa_printf(MSG_INFO, "- Credential/UsernamePassword/Username = %s",
-		   str);
+	wpa_printf(MSG_INFO, "- Credential/UsernamePassword/Username");
 	if (set_cred_quoted(ctx->ifname, id, "username", str) < 0)
 		wpa_printf(MSG_INFO, "Failed to set cred username");
 	xml_node_get_text_free(ctx->xml, str);
@@ -829,7 +828,7 @@ static void set_pps_cred_password(struct hs20_osu_client *ctx, int id,
 	if (pw == NULL)
 		return;
 
-	wpa_printf(MSG_INFO, "- Credential/UsernamePassword/Password = %s", pw);
+	wpa_printf(MSG_INFO, "- Credential/UsernamePassword/Password");
 
 	hex = malloc(len * 2 + 1);
 	if (hex == NULL) {

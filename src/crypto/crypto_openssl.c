@@ -31,6 +31,9 @@
 #else /* OpenSSL version >= 3.0 */
 #include <openssl/cmac.h>
 #endif /* OpenSSL version >= 3.0 */
+#ifdef OPENSSL_IS_BORINGSSL
+#include <openssl/bytestring.h>
+#endif /* OPENSSL_IS_BORINGSSL */
 #ifdef CONFIG_DPP3
 #if OPENSSL_VERSION_NUMBER >= 0x30200000L
 #include <openssl/hpke.h>
@@ -3611,7 +3614,7 @@ void crypto_ec_key_deinit(struct crypto_ec_key *key)
 }
 
 
-#ifdef OPENSSL_IS_BORINGSSL
+#if defined(OPENSSL_IS_BORINGSSL) && BORINGSSL_API_VERSION < 45
 
 /* BoringSSL version of i2d_PUBKEY() always outputs public EC key using
  * uncompressed form so define a custom function to export EC pubkey using
@@ -3635,7 +3638,7 @@ ASN1_SEQUENCE(EC_COMP_PUBKEY) = {
 
 IMPLEMENT_ASN1_FUNCTIONS(EC_COMP_PUBKEY);
 
-#endif /* OPENSSL_IS_BORINGSSL */
+#endif /* OPENSSL_IS_BORINGSSL && BORINGSSL_API_VERSION < 45 */
 
 
 struct wpabuf * crypto_ec_key_get_subject_public_key(struct crypto_ec_key *key)
@@ -3687,8 +3690,28 @@ struct wpabuf * crypto_ec_key_get_subject_public_key(struct crypto_ec_key *key)
 	EVP_PKEY_free(copy);
 
 	return buf;
-#else /* OpenSSL version >= 3.0 */
-#ifdef OPENSSL_IS_BORINGSSL
+#elif defined(OPENSSL_IS_BORINGSSL) && BORINGSSL_API_VERSION >= 45
+	CBB cbb;
+	uint8_t *der = NULL;
+	size_t der_len = 0;
+	struct wpabuf *ret;
+
+	CBB_zero(&cbb);
+	if (!CBB_init(&cbb, 0) ||
+	    !EVP_marshal_public_key_with_ec_point_format(
+		    &cbb, pkey, POINT_CONVERSION_COMPRESSED) ||
+	    !CBB_finish(&cbb, &der, &der_len)) {
+		wpa_printf(MSG_ERROR,
+			   "BoringSSL: Failed to build DER encoded public key: %s",
+			   ERR_error_string(ERR_get_error(), NULL));
+		CBB_cleanup(&cbb);
+		return NULL;
+	}
+
+	ret = wpabuf_alloc_copy(der, der_len);
+	OPENSSL_free(der);
+	return ret;
+#elif defined(OPENSSL_IS_BORINGSSL)
 	unsigned char *der = NULL;
 	int der_len;
 	const EC_KEY *eckey;
@@ -3749,7 +3772,7 @@ fail:
 	OPENSSL_free(der);
 	BN_CTX_free(ctx);
 	return ret;
-#else /* OPENSSL_IS_BORINGSSL */
+#else /* OpenSSL version >= 3.0 */
 	unsigned char *der = NULL;
 	int der_len;
 	struct wpabuf *buf;
@@ -3773,7 +3796,6 @@ fail:
 	buf = wpabuf_alloc_copy(der, der_len);
 	OPENSSL_free(der);
 	return buf;
-#endif /* OPENSSL_IS_BORINGSSL */
 #endif /* OpenSSL version >= 3.0 */
 }
 
@@ -4581,8 +4603,12 @@ static EVP_PKEY * crypto_rsa_key_read_public(FILE *f)
 {
 	EVP_PKEY *pkey;
 	X509 *x509;
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
+	int err;
+#else /* OpenSSL < 4.0 */
 	const ASN1_TIME *not_before, *not_after;
 	int res_before, res_after;
+#endif /* OpenSSL < 4.0 */
 
 	pkey = PEM_read_PUBKEY(f, NULL, NULL, NULL);
 	if (pkey)
@@ -4593,6 +4619,14 @@ static EVP_PKEY * crypto_rsa_key_read_public(FILE *f)
 	if (!x509)
 		return NULL;
 
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
+	if (!X509_check_certificate_times(NULL, x509, &err)) {
+		wpa_printf(MSG_INFO,
+			   "OpenSSL: Certificate for RSA public key is not valid at this time (%d)",
+			   err);
+		goto fail;
+	}
+#else /* OpenSSL < 4.0 */
 	not_before = X509_get0_notBefore(x509);
 	not_after = X509_get0_notAfter(x509);
 	if (!not_before || !not_after)
@@ -4607,6 +4641,7 @@ static EVP_PKEY * crypto_rsa_key_read_public(FILE *f)
 			   res_before, res_after);
 		goto fail;
 	}
+#endif /* OpenSSL < 4.0 */
 
 	pkey = X509_get_pubkey(x509);
 	X509_free(x509);

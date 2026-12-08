@@ -52,6 +52,7 @@
 #include <sys/un.h>
 #ifdef CONFIG_SQLITE
 #include <sqlite3.h>
+#include <fcntl.h>
 #endif /* CONFIG_SQLITE */
 
 #include "common.h"
@@ -145,6 +146,14 @@ static int db_table_create_milenage(sqlite3 *db)
 static sqlite3 * db_open(const char *db_file)
 {
 	sqlite3 *db;
+	int fd;
+
+	fd = open(db_file, O_CREAT, S_IRUSR | S_IWUSR);
+	if (fd < 0) {
+		printf("Failed to create file for database %s: %s",
+		       db_file, strerror(errno));
+	}
+	close(fd);
 
 	if (sqlite3_open(db_file, &db)) {
 		printf("Failed to open database %s: %s\n",
@@ -620,13 +629,21 @@ static int sim_req_auth(char *imsi, char *resp, size_t resp_len)
 			if (random_get_bytes(_rand, 16) < 0)
 				return -1;
 			gsm_milenage(m->opc, m->ki, _rand, sres, kc);
+			if (rend - rpos < 1)
+				return -1;
 			*rpos++ = ' ';
 			rpos += wpa_snprintf_hex(rpos, rend - rpos, kc, 8);
+			if (rend - rpos < 1)
+				return -1;
 			*rpos++ = ':';
 			rpos += wpa_snprintf_hex(rpos, rend - rpos, sres, 4);
+			if (rend - rpos < 1)
+				return -1;
 			*rpos++ = ':';
 			rpos += wpa_snprintf_hex(rpos, rend - rpos, _rand, 16);
 		}
+		if (rend - rpos < 1)
+			return -1;
 		*rpos = '\0';
 		return 0;
 	}
@@ -687,8 +704,12 @@ static int gsm_auth_req(char *imsi, char *resp, size_t resp_len)
 			if (hexstr2bin(pos, _rand, 16) != 0)
 				return -1;
 			gsm_milenage(m->opc, m->ki, _rand, sres, kc);
+			if (rend - rpos < 1)
+				return -1;
 			*rpos++ = count == 0 ? ' ' : ':';
 			rpos += wpa_snprintf_hex(rpos, rend - rpos, kc, 8);
+			if (rend - rpos < 1)
+				return -1;
 			*rpos++ = ':';
 			rpos += wpa_snprintf_hex(rpos, rend - rpos, sres, 4);
 			pos += 16 * 2;
@@ -696,6 +717,8 @@ static int gsm_auth_req(char *imsi, char *resp, size_t resp_len)
 				break;
 			pos++;
 		}
+		if (rend - rpos < 1)
+			return -1;
 		*rpos = '\0';
 		return 0;
 	}
@@ -796,12 +819,20 @@ static int aka_req_auth(char *imsi, char *resp, size_t resp_len)
 		return 0;
 	}
 	pos += wpa_snprintf_hex(pos, end - pos, _rand, EAP_AKA_RAND_LEN);
+	if (end - pos < 1)
+		return -1;
 	*pos++ = ' ';
 	pos += wpa_snprintf_hex(pos, end - pos, autn, EAP_AKA_AUTN_LEN);
+	if (end - pos < 1)
+		return -1;
 	*pos++ = ' ';
 	pos += wpa_snprintf_hex(pos, end - pos, ik, EAP_AKA_IK_LEN);
+	if (end - pos < 1)
+		return -1;
 	*pos++ = ' ';
 	pos += wpa_snprintf_hex(pos, end - pos, ck, EAP_AKA_CK_LEN);
+	if (end - pos < 1)
+		return -1;
 	*pos++ = ' ';
 	pos += wpa_snprintf_hex(pos, end - pos, res, res_len);
 

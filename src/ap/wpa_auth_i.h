@@ -352,6 +352,10 @@ void wpa_auth_ft_store_keys(struct wpa_state_machine *sm, const u8 *pmk_r0,
 			    size_t key_len);
 struct wpa_ft_pmk_cache * wpa_ft_pmk_cache_init(void);
 void wpa_ft_pmk_cache_deinit(struct wpa_ft_pmk_cache *cache);
+bool wpa_ft_pmk_cache_radius_das_disconnect(
+	struct wpa_ft_pmk_cache *cache, const struct radius_das_attrs *attr);
+void wpa_ft_pmk_cache_remove(struct wpa_ft_pmk_cache *cache,
+			     const u8 *sta_addr);
 void wpa_ft_install_ptk(struct wpa_state_machine *sm, int retry);
 int wpa_ft_store_pmk_fils(struct wpa_state_machine *sm, const u8 *pmk_r0,
 			  const u8 *pmk_r0_name);

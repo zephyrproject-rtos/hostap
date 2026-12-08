@@ -529,6 +529,7 @@ static void wpas_dpp_tx_status(struct wpa_supplicant *wpa_s,
 		auth->connect_on_tx_status = 0;
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Try to connect after completed configuration result");
+		offchannel_send_action_done(wpa_s);
 		wpas_dpp_try_to_connect(wpa_s);
 		if (auth->conn_status_requested) {
 			wpa_printf(MSG_DEBUG,
@@ -1341,7 +1342,13 @@ void wpas_dpp_tx_wait_expire(struct wpa_supplicant *wpa_s)
 	int freq;
 
 #ifdef CONFIG_DPP3
-	if (wpa_s->dpp_pb_announcement && wpa_s->dpp_pb_discovery_done) {
+	if (wpa_s->dpp_pb_announcement && !wpa_s->dpp_pb_discovery_done) {
+		/* The TX wait window expired before the TX status callback
+		 * fired, meaning the frame was not sent successfully. Once
+		 * the Configurator has been discovered (dpp_pb_discovery_done),
+		 * the TX status callback always handles the retry itself, so
+		 * do not schedule an additional wpas_dpp_pb_next() here to
+		 * avoid running it twice. */
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Failed to send push button announcement");
 		if (eloop_register_timeout(0, 0, wpas_dpp_pb_next,
@@ -1726,8 +1733,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		 * it. The Connector could end up being larger than what
 		 * most clients are ready to receive as an event
 		 * message. */
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONNECTOR "%s",
-			conf->connector);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONNECTOR "%s",
+			     conf->connector);
 	}
 	if (conf->passphrase[0]) {
 		char hex[64 * 2 + 1];
@@ -1735,19 +1742,19 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		wpa_snprintf_hex(hex, sizeof(hex),
 				 (const u8 *) conf->passphrase,
 				 os_strlen(conf->passphrase));
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PASS "%s",
-			hex);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PASS "%s",
+			     hex);
 	} else if (conf->psk_set) {
 		char hex[PMK_LEN * 2 + 1];
 
 		wpa_snprintf_hex(hex, sizeof(hex), conf->psk, PMK_LEN);
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PSK "%s",
-			hex);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PSK "%s",
+			     hex);
 	}
 #ifdef CONFIG_DPP3
 	if (conf->password_id[0]) {
-		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_IDPASS "%s",
-			conf->password_id);
+		wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_IDPASS "%s",
+			     conf->password_id);
 	}
 #endif /* CONFIG_DPP3 */
 	if (conf->c_sign_key) {
@@ -1760,8 +1767,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 			wpa_snprintf_hex(hex, hexlen,
 					 wpabuf_head(conf->c_sign_key),
 					 wpabuf_len(conf->c_sign_key));
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_C_SIGN_KEY "%s",
-				hex);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_C_SIGN_KEY "%s",
+				     hex);
 			os_free(hex);
 		}
 	}
@@ -1775,7 +1782,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 			wpa_snprintf_hex(hex, hexlen,
 					 wpabuf_head(conf->pp_key),
 					 wpabuf_len(conf->pp_key));
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_PP_KEY "%s", hex);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_PP_KEY "%s",
+				     hex);
 			os_free(hex);
 		}
 	}
@@ -1790,13 +1798,15 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 					 wpabuf_head(auth->net_access_key),
 					 wpabuf_len(auth->net_access_key));
 			if (auth->net_access_key_expiry)
-				wpa_msg(wpa_s, MSG_INFO,
-					DPP_EVENT_NET_ACCESS_KEY "%s %lu", hex,
-					(long unsigned)
-					auth->net_access_key_expiry);
+				wpa_msg_ctrl(wpa_s, MSG_INFO,
+					     DPP_EVENT_NET_ACCESS_KEY "%s %lu",
+					     hex,
+					     (long unsigned)
+					     auth->net_access_key_expiry);
 			else
-				wpa_msg(wpa_s, MSG_INFO,
-					DPP_EVENT_NET_ACCESS_KEY "%s", hex);
+				wpa_msg_ctrl(wpa_s, MSG_INFO,
+					     DPP_EVENT_NET_ACCESS_KEY "%s",
+					     hex);
 			os_free(hex);
 		}
 	}
@@ -1808,7 +1818,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		b64 = base64_encode_no_lf(wpabuf_head(conf->certbag),
 					  wpabuf_len(conf->certbag), NULL);
 		if (b64)
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CERTBAG "%s", b64);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CERTBAG "%s",
+				     b64);
 		os_free(b64);
 	}
 
@@ -1818,7 +1829,8 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		b64 = base64_encode_no_lf(wpabuf_head(conf->cacert),
 					  wpabuf_len(conf->cacert), NULL);
 		if (b64)
-			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CACERT "%s", b64);
+			wpa_msg_ctrl(wpa_s, MSG_INFO, DPP_EVENT_CACERT "%s",
+				     b64);
 		os_free(b64);
 	}
 
@@ -3026,8 +3038,11 @@ static int wpas_dpp_pkex_done(void *ctx, void *conn,
 
 	os_snprintf(cmd, sizeof(cmd), " peer=%u %s", peer_bi->id,
 		    wpa_s->dpp_pkex_auth_cmd ? wpa_s->dpp_pkex_auth_cmd : "");
-	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX (cmd: %s)",
-		   cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX - peer=%u",
+		   peer_bi->id);
+	if (wpa_debug_show_keys && wpa_s->dpp_pkex_auth_cmd)
+		wpa_printf(MSG_DEBUG, "DPP: dpp_pkex_auth_cmd: %s",
+			   wpa_s->dpp_pkex_auth_cmd);
 
 	pos = os_strstr(cmd, " own=");
 	if (pos) {
@@ -3492,9 +3507,11 @@ wpas_dpp_rx_pkex_commit_reveal_resp(struct wpa_supplicant *wpa_s, const u8 *src,
 	os_snprintf(cmd, sizeof(cmd), " peer=%u %s",
 		    bi->id,
 		    wpa_s->dpp_pkex_auth_cmd ? wpa_s->dpp_pkex_auth_cmd : "");
-	wpa_printf(MSG_DEBUG,
-		   "DPP: Start authentication after PKEX with parameters: %s",
-		   cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX - peer=%u",
+		   bi->id);
+	if (wpa_debug_show_keys && wpa_s->dpp_pkex_auth_cmd)
+		wpa_printf(MSG_DEBUG, "DPP: dpp_pkex_auth_cmd: %s",
+			   wpa_s->dpp_pkex_auth_cmd);
 	if (wpas_dpp_auth_init(wpa_s, cmd) < 0) {
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Authentication initialization failed");
@@ -5562,6 +5579,7 @@ static void wpas_dpp_pb_tx_status(struct wpa_supplicant *wpa_s,
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Failed to send push button announcement on %d MHz",
 			   freq);
+		offchannel_send_action_done(wpa_s);
 		if (eloop_register_timeout(0, 0, wpas_dpp_pb_next,
 					   wpa_s, NULL) < 0)
 			wpas_dpp_push_button_stop(wpa_s);

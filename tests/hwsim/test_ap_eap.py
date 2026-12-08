@@ -449,7 +449,7 @@ def test_ap_wpa2_eap_sim_sql_fallback_to_pseudonym(dev, apdev, params):
 def run_ap_wpa2_eap_sim_sql_fallback_to_pseudonym(dev, apdev, params,
                                                   eap_sim_id):
     check_hlr_auc_gw_support()
-    db = os.path.join(params['logdir'], "hostapd.db")
+    db = params['prefix'] + '-sqlite3.db'
     params = int_eap_server_params()
     params['eap_sim_db'] = 'unix:/tmp/hlr_auc_gw.sock db=' + db
     params['eap_sim_aka_fast_reauth_limit'] = '0'
@@ -460,6 +460,10 @@ def run_ap_wpa2_eap_sim_sql_fallback_to_pseudonym(dev, apdev, params,
 
     logger.info("SIM fallback from fast re-auth to full auth with pseudonym")
     eap_reauth(dev[0], "SIM")
+
+    st = os.stat(db)
+    if st.st_mode & 0o777 != 0o600:
+        raise Exception("Unexpected SQLite DB file permissions: %o" % st.st_mode)
 
 def test_ap_wpa2_eap_sim_config(dev, apdev):
     """EAP-SIM configuration options"""
@@ -1325,7 +1329,7 @@ def test_ap_wpa2_eap_aka_sql_fallback_to_pseudonym(dev, apdev, params):
 def run_ap_wpa2_eap_aka_sql_fallback_to_pseudonym(dev, apdev, params,
                                                   eap_sim_id):
     check_hlr_auc_gw_support()
-    db = os.path.join(params['logdir'], "hostapd.db")
+    db = params['prefix'] + '-sqlite3.db'
     params = int_eap_server_params()
     params['eap_sim_db'] = 'unix:/tmp/hlr_auc_gw.sock db=' + db
     params['eap_sim_aka_fast_reauth_limit'] = '0'
@@ -1336,6 +1340,10 @@ def run_ap_wpa2_eap_aka_sql_fallback_to_pseudonym(dev, apdev, params,
 
     logger.info("AKA fallback from fast re-auth to full auth with pseudonym")
     eap_reauth(dev[0], "AKA")
+
+    st = os.stat(db)
+    if st.st_mode & 0o777 != 0o600:
+        raise Exception("Unexpected SQLite DB file permissions: %o" % st.st_mode)
 
 def test_ap_wpa2_eap_aka_id_0(dev, apdev):
     """WPA2-Enterprise connection using EAP-AKA (no pseudonym or reauth)"""

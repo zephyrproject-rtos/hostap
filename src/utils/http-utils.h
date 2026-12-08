@@ -17,12 +17,5 @@ void http_deinit_ctx(struct http_ctx *ctx);
 
 int http_download_file(struct http_ctx *ctx, const char *url,
 		       const char *fname, const char *ca_fname);
-char * http_post(struct http_ctx *ctx, const char *url, const char *data,
-		 const char *content_type, const char *ext_hdr,
-		 const char *ca_fname,
-		 const char *username, const char *password,
-		 const char *client_cert, const char *client_key,
-		 size_t *resp_len);
-const char * http_get_err(struct http_ctx *ctx);
 
 #endif /* HTTP_UTILS_H */

@@ -831,6 +831,8 @@ void Peers::event_notify(WpaMsg msg)
 		 * [Wireless Client|Company|cmodel|123|12345|1-0050F204-1]
 		 */
 		QStringList items = text.split(' ');
+		if (items.size() < 3)
+			return;
 		QString uuid = items[1];
 		QString addr = items[2];
 		QString name = "";
@@ -845,6 +847,8 @@ void Peers::event_notify(WpaMsg msg)
 			if (pos2 >= pos) {
 				items = text.mid(pos + 1, pos2 - pos - 1).
 					split('|');
+				if (items.size() < 1)
+					return;
 				name = items[0];
 				items.append(addr);
 			}
@@ -857,7 +861,8 @@ void Peers::event_notify(WpaMsg msg)
 				      peer_role_type);
 			item->setToolTip(ItemType(PEER_TYPE_WPS_PIN_NEEDED));
 			item->setData(items.join("\n"), peer_role_details);
-			item->setData(items[5], peer_role_pri_dev_type);
+			if (items.size() >= 6)
+				item->setData(items[5], peer_role_pri_dev_type);
 			model.appendRow(item);
 		}
 		return;

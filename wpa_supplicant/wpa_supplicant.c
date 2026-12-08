@@ -307,6 +307,53 @@ void wpa_supplicant_cancel_auth_timeout(struct wpa_supplicant *wpa_s)
 }
 
 
+#ifdef IEEE8021X_EAPOL
+static void check_eap_fast_pac_file(struct wpa_supplicant *wpa_s,
+				    struct wpa_ssid *ssid)
+{
+#ifdef CONFIG_EAP_FAST
+	const char *prefix;
+	char *fname;
+
+	prefix = wpa_s->global->params.conf_file_prefix;
+	if (!prefix || !ssid->eap.pac_file ||
+	    os_strncmp(ssid->eap.pac_file, "blob://", 7) == 0)
+		return;
+
+	fname = os_rel2abs_path(ssid->eap.pac_file);
+	if (!fname)
+		goto remove;
+
+	if (os_strncmp(wpa_s->confname, prefix, os_strlen(prefix)) != 0) {
+		wpa_printf(MSG_INFO,
+			   "EAP-FAST: Specified PAC file (%s) does not start with the required prefix (%s)",
+			   fname, prefix);
+		goto remove;
+	}
+
+	if (os_strstr(fname, "/../")) {
+		wpa_printf(MSG_INFO,
+			   "EAP-FAST: Specified configuration file (%s) has /../ in it",
+			   fname);
+		goto remove;
+	}
+out:
+	os_free(fname);
+	return;
+
+remove:
+	/* Disable writing of the PAC file since the specied location is not
+	 * acceptable. */
+	wpa_printf(MSG_INFO,
+		   "EAP-FAST: Remove unacceptable pac_file configuration '%s'",
+		   ssid->eap.pac_file);
+	os_free(ssid->eap.pac_file);
+	ssid->eap.pac_file = NULL;
+	goto out;
+#endif /* CONFIG_EAP_FAST */
+}
+#endif /* IEEE8021X_EAPOL */
+
 /**
  * wpa_supplicant_initiate_eapol - Configure EAPOL state machine
  * @wpa_s: Pointer to wpa_supplicant data
@@ -384,6 +431,7 @@ void wpa_supplicant_initiate_eapol(struct wpa_supplicant *wpa_s)
 	}
 #endif /* CONFIG_WPS */
 
+	check_eap_fast_pac_file(wpa_s, ssid);
 	eapol_sm_notify_config(wpa_s->eapol, &ssid->eap, &eapol_conf);
 
 #ifdef CONFIG_MACSEC
@@ -779,6 +827,7 @@ static void wpa_supplicant_cleanup(struct wpa_supplicant *wpa_s)
 
 	wnm_bss_keep_alive_deinit(wpa_s);
 	wnm_btm_reset(wpa_s);
+	wnm_sleep_mode_clear(wpa_s);
 
 	ext_password_deinit(wpa_s->ext_pw);
 	wpa_s->ext_pw = NULL;
@@ -3601,19 +3650,21 @@ void ibss_mesh_setup_freq(struct wpa_supplicant *wpa_s,
 	if (freq->vht_enabled || (freq->ht_enabled && is_24ghz) || is_6ghz)
 		freq->he_enabled = ibss_mesh_can_use_he(wpa_s, ssid, mode,
 							ieee80211_mode);
+	if (freq->he_enabled)
+		freq->eht_enabled = ibss_mesh_can_use_eht(wpa_s, ssid, mode,
+							  ieee80211_mode);
 	freq->channel = channel;
 	/* Setup higher BW only for 5 and 6 GHz */
 	if (mode->mode == HOSTAPD_MODE_IEEE80211A) {
 		ibss_mesh_select_40mhz(wpa_s, ssid, mode, freq, obss_scan,
 				       is_6ghz);
 		if (!ibss_mesh_select_80_160mhz(wpa_s, ssid, mode, freq,
-						ieee80211_mode, is_6ghz))
-			freq->he_enabled = freq->vht_enabled = false;
+						ieee80211_mode, is_6ghz)) {
+			freq->eht_enabled = false;
+			freq->he_enabled = false;
+			freq->vht_enabled = false;
+		}
 	}
-
-	if (freq->he_enabled)
-		freq->eht_enabled = ibss_mesh_can_use_eht(wpa_s, ssid, mode,
-							  ieee80211_mode);
 }
 
 
@@ -3979,7 +4030,9 @@ static u8 * wpas_populate_assoc_ies(
 #endif /* CONFIG_FILS */
 		if (pmksa_cache_set_current(wpa_s->wpa, NULL, bss->bssid,
 					    ssid, try_opportunistic,
-					    cache_id, 0, false) == 0) {
+					    cache_id, 0,
+					    wpa_s->wpa_state >=
+					    WPA_ASSOCIATED) == 0) {
 			eapol_sm_notify_pmkid_attempt(wpa_s->eapol);
 #if defined(CONFIG_SAE) || defined(CONFIG_FILS)
 			pmksa_cached = 1;
@@ -5045,13 +5098,17 @@ static void wpas_start_assoc_cb(struct wpa_radio_work *work, int deinit)
 	 */
 	if (wpa_s->num_multichan_concurrent < 2) {
 		int freq, num;
+		int target_freq = params.freq.freq ? params.freq.freq :
+			params.freq_hint;
+
 		num = get_shared_radio_freqs(wpa_s, &freq, 1, false);
-		if (num > 0 && freq > 0 && freq != params.freq.freq) {
+		if (num > 0 && freq > 0 && target_freq > 0 &&
+		    freq != target_freq) {
 			wpa_printf(MSG_DEBUG,
 				   "Assoc conflicting freq found (%d != %d)",
-				   freq, params.freq.freq);
+				   freq, target_freq);
 			if (wpas_p2p_handle_frequency_conflicts(
-				    wpa_s, params.freq.freq, ssid) < 0) {
+				    wpa_s, target_freq, ssid) < 0) {
 				wpas_connect_work_done(wpa_s);
 				os_free(wpa_ie);
 				return;
@@ -5973,6 +6030,30 @@ static int owe_trans_ssid_match(struct wpa_supplicant *wpa_s, const u8 *bssid,
 #endif /* CONFIG_OWE */
 
 
+static bool wpas_get_ssid_match_bssid(const struct wpa_supplicant *wpa_s,
+				      const struct wpa_ssid *ssid,
+				      const u8 *assoc_bssid)
+{
+	int link_id;
+
+	if (!ssid->bssid_set)
+		return true;
+
+	if (ether_addr_equal(assoc_bssid, ssid->bssid))
+		return true;
+
+	if (!wpa_s->valid_links)
+		return false;
+
+	for_each_link(wpa_s->valid_links, link_id) {
+		if (ether_addr_equal(wpa_s->links[link_id].bssid,
+				     ssid->bssid))
+			return true;
+	}
+
+	return false;
+}
+
 /**
  * wpa_supplicant_get_ssid - Get a pointer to the current network structure
  * @wpa_s: Pointer to wpa_supplicant data
@@ -6011,15 +6092,13 @@ struct wpa_ssid * wpa_supplicant_get_ssid(struct wpa_supplicant *wpa_s)
 		      (!entry->ssid ||
 		       os_memcmp(ssid, entry->ssid, ssid_len) == 0)) ||
 		     wired) &&
-		    (wpa_s->valid_links || !entry->bssid_set ||
-		     ether_addr_equal(bssid, entry->bssid)))
+		    wpas_get_ssid_match_bssid(wpa_s, entry, bssid))
 			return entry;
 #ifdef CONFIG_WPS
 		if (!wpas_network_disabled(wpa_s, entry) &&
 		    (entry->key_mgmt & WPA_KEY_MGMT_WPS) &&
 		    (entry->ssid == NULL || entry->ssid_len == 0) &&
-		    (wpa_s->valid_links || !entry->bssid_set ||
-		     ether_addr_equal(bssid, entry->bssid)))
+		    wpas_get_ssid_match_bssid(wpa_s, entry, bssid))
 			return entry;
 #endif /* CONFIG_WPS */
 
@@ -6028,14 +6107,13 @@ struct wpa_ssid * wpa_supplicant_get_ssid(struct wpa_supplicant *wpa_s)
 		    (entry->ssid &&
 		     owe_trans_ssid_match(wpa_s, bssid, entry->ssid,
 					  entry->ssid_len)) &&
-		    (wpa_s->valid_links || !entry->bssid_set ||
-		     ether_addr_equal(bssid, entry->bssid)))
+		    wpas_get_ssid_match_bssid(wpa_s, entry, bssid))
 			return entry;
 #endif /* CONFIG_OWE */
 
 		if (!wpas_network_disabled(wpa_s, entry) && entry->bssid_set &&
 		    entry->ssid_len == 0 &&
-		    os_memcmp(bssid, entry->bssid, ETH_ALEN) == 0)
+		    wpas_get_ssid_match_bssid(wpa_s, entry, bssid))
 			return entry;
 
 		entry = entry->next;
@@ -7779,6 +7857,8 @@ static int wpa_supplicant_init_iface(struct wpa_supplicant *wpa_s,
 
 	if (iface->confname) {
 #ifdef CONFIG_BACKEND_FILE
+		const char *prefix = wpa_s->global->params.conf_file_prefix;
+
 		wpa_s->confname = os_rel2abs_path(iface->confname);
 		if (wpa_s->confname == NULL) {
 			wpa_printf(MSG_ERROR, "Failed to get absolute path "
@@ -7788,6 +7868,20 @@ static int wpa_supplicant_init_iface(struct wpa_supplicant *wpa_s,
 		}
 		wpa_printf(MSG_DEBUG, "Configuration file '%s' -> '%s'",
 			   iface->confname, wpa_s->confname);
+		if (prefix &&
+		    os_strncmp(wpa_s->confname, prefix,
+			       os_strlen(prefix)) != 0)	{
+			wpa_printf(MSG_ERROR,
+				   "Specified configuration file (%s) does not start with the required prefix (%s)",
+				   wpa_s->confname, prefix);
+			return -1;
+		}
+		if (prefix && os_strstr(wpa_s->confname, "/../")) {
+			wpa_printf(MSG_ERROR,
+				   "Specified configuration file (%s) has /../ in it",
+				   wpa_s->confname);
+			return -1;
+		}
 #else /* CONFIG_BACKEND_FILE */
 		wpa_s->confname = os_strdup(iface->confname);
 #endif /* CONFIG_BACKEND_FILE */
@@ -8646,6 +8740,7 @@ struct wpa_global * wpa_supplicant_init(struct wpa_params *params)
 	global->params.wait_for_monitor = params->wait_for_monitor;
 	global->params.dbus_ctrl_interface = params->dbus_ctrl_interface;
 	global->params.show_details = params->show_details;
+	global->params.conf_file_prefix = params->conf_file_prefix;
 
 	if (params->pid_file) {
 		global->params.pid_file = os_strdup(params->pid_file);
@@ -9026,8 +9121,14 @@ void wpas_connection_failed(struct wpa_supplicant *wpa_s, const u8 *bssid,
 	 * next. Otherwise, we may as well try this one once more
 	 * before allowing other, likely worse, ESSes to be considered.
 	 */
-	if (count == 1 && wpa_supplicant_fast_associate(wpa_s) == 1)
-		return;
+	if (count == 1) {
+		/* Do not let the retry be skipped as an ongoing attempt */
+		if (wpa_s->wpa_state == WPA_AUTHENTICATING ||
+		    wpa_s->wpa_state == WPA_ASSOCIATING)
+			wpa_supplicant_set_state(wpa_s, WPA_DISCONNECTED);
+		if (wpa_supplicant_fast_associate(wpa_s) == 1)
+			return;
+	}
 
 	wpa_s->consecutive_conn_failures++;
 
@@ -9619,7 +9720,8 @@ int get_shared_radio_freqs_data(struct wpa_supplicant *wpa_s,
 		    ifs->current_ssid->mode == WPAS_MODE_P2P_GO ||
 		    ifs->current_ssid->mode == WPAS_MODE_MESH) {
 			freqs[n_freqs++] = ifs->current_ssid->frequency;
-		} else if (ifs->valid_links) {
+		} else if (ifs->valid_links &&
+			   wpa_s->wpa_state >= WPA_ASSOCIATED) {
 			struct driver_sta_mlo_info drv_mlo;
 
 			os_memset(&drv_mlo, 0, sizeof(drv_mlo));
