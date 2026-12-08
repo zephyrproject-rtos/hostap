@@ -9,6 +9,7 @@
 #include "includes.h"
 
 #include "common/cli.h"
+#include "common/cli_zephyr.h"
 #include "common/wpa_ctrl.h"
 #include "utils/common.h"
 #include "utils/eloop.h"
@@ -353,9 +354,9 @@ int zephyr_wpa_cli_cmd_v(struct wpa_ctrl *ctrl, const char *fmt, ...)
 
 	(void)supp_make_argv(&argc, &argv[0], cmd, MAX_ARGS);
 
+	/* Splitting cmd into argv leaves only the command name in cmd. */
 	wpa_printf(MSG_DEBUG, "Calling wpa_cli: %s, argc: %zu", cmd, argc);
-	for (size_t i = 0; i < argc; i++)
-		wpa_printf(MSG_DEBUG, "argv[%zu]: %s", i, argv[i]);
+	zephyr_cli_log_args(argc, argv);
 
 	return zephyr_wpa_ctrl_zephyr_cmd(ctrl, argc, argv);
 }
@@ -439,9 +440,9 @@ int zephyr_wpa_cli_global_cmd_v(const char *fmt, ...)
 
 	(void)supp_make_argv(&argc, &argv[0], cmd, MAX_ARGS);
 
+	/* Splitting cmd into argv leaves only the command name in cmd. */
 	wpa_printf(MSG_DEBUG, "Calling wpa_cli: %s, argc: %zu", cmd, argc);
-	for (size_t i = 0; i < argc; i++)
-		wpa_printf(MSG_DEBUG, "argv[%zu]: %s", i, argv[i]);
+	zephyr_cli_log_args(argc, argv);
 
 	return zephyr_wpa_global_ctrl_zephyr_cmd(argc, argv);
 }

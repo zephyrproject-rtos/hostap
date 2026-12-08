@@ -10,6 +10,7 @@
 #include "includes.h"
 
 #include "common/cli.h"
+#include "common/cli_zephyr.h"
 #include "utils/common.h"
 #include "utils/eloop.h"
 #include "utils/edit.h"
@@ -239,9 +240,9 @@ int zephyr_hostapd_cli_cmd_v(struct wpa_ctrl *ctrl, const char *fmt, ...)
 
 	(void)hostapd_make_argv(&argc, &argv[0], cmd, MAX_ARGS);
 
+	/* Splitting cmd into argv leaves only the command name in cmd. */
 	wpa_printf(MSG_DEBUG, "Calling hostapd_cli: %s, argc: %zu", cmd, argc);
-	for (size_t i = 0; i < argc; i++)
-		wpa_printf(MSG_DEBUG, "argv[%zu]: %s", i, argv[i]);
+	zephyr_cli_log_args(argc, argv);
 
 	return zephyr_hostapd_ctrl_zephyr_cmd(ctrl, argc, argv);
 }
