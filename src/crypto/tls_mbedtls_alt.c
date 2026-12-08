@@ -2313,13 +2313,24 @@ int tls_get_tls_unique(struct tls_connection *conn, u8 *buf, size_t max_len)
 }
 #endif
 
+static int tls_mbedtls_dn_gets(char *buf, size_t size, const mbedtls_x509_name *dn)
+{
+    int ret = mbedtls_x509_dn_gets(buf, size, dn);
+
+    /* Older Mbed TLS releases return 0 for an empty Name without writing
+     * to buf, so do not rely on it being terminated. */
+    if (ret <= 0)
+        buf[0] = '\0';
+    return ret;
+}
+
 __attribute_noinline__ static void tls_mbedtls_set_peer_subject(struct tls_connection *conn,
                                                                 const mbedtls_x509_crt *crt)
 {
     if (conn->peer_subject)
         return;
     char buf[MBEDTLS_X509_MAX_DN_NAME_SIZE * 2];
-    int buflen = mbedtls_x509_dn_gets(buf, sizeof(buf), &crt->subject);
+    int buflen = tls_mbedtls_dn_gets(buf, sizeof(buf), &crt->subject);
     if (buflen >= 0 && (conn->peer_subject = os_malloc((size_t)buflen + 1)))
         os_memcpy(conn->peer_subject, buf, (size_t)buflen + 1);
 }
@@ -2685,8 +2696,7 @@ __attribute_cold__ static void tls_mbedtls_verify_fail_event(mbedtls_x509_crt *c
 
     struct wpabuf *certbuf = wpabuf_alloc_copy(crt->raw.p, crt->raw.len);
     char subject[MBEDTLS_X509_MAX_DN_NAME_SIZE * 2];
-    if (mbedtls_x509_dn_gets(subject, sizeof(subject), &crt->subject) < 0)
-        subject[0] = '\0';
+    tls_mbedtls_dn_gets(subject, sizeof(subject), &crt->subject);
     union tls_event_data ev;
     os_memset(&ev, 0, sizeof(ev));
     ev.cert_fail.reason     = reason;
@@ -2728,8 +2738,7 @@ __attribute_noinline__ static void tls_mbedtls_verify_cert_event(struct tls_conn
     if (ev.peer_cert.subject == NULL)
     {
         ev.peer_cert.subject = subject;
-        if (mbedtls_x509_dn_gets(subject, sizeof(subject), &crt->subject) < 0)
-            subject[0] = '\0';
+        tls_mbedtls_dn_gets(subject, sizeof(subject), &crt->subject);
     }
 
     char serial_num[128 + 1];
