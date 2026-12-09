@@ -9,6 +9,7 @@
 #include "includes.h"
 
 #include "common/cli.h"
+#include "common/cli_zephyr.h"
 #include "common/wpa_ctrl.h"
 #include "utils/common.h"
 #include "utils/eloop.h"
@@ -41,6 +42,7 @@ static void wpa_cli_msg_cb(char *msg, size_t len)
 
 static int _wpa_ctrl_command(struct wpa_ctrl *ctrl, const char *cmd, int print, char *resp)
 {
+	const char *orig_cmd = cmd;
 	char buf[CMD_BUF_LEN] = { 0 };
 	size_t len;
 	int ret;
@@ -60,10 +62,10 @@ static int _wpa_ctrl_command(struct wpa_ctrl *ctrl, const char *cmd, int print, 
 
 	ret = wpa_ctrl_request(ctrl, cmd, os_strlen(cmd), buf, &len, wpa_cli_msg_cb);
 	if (ret == -2) {
-		wpa_printf(MSG_ERROR, "'%s' command timed out.", cmd);
+		zephyr_cli_log_cmd_error(orig_cmd, "timed out");
 		return -2;
 	} else if (ret < 0) {
-		wpa_printf(MSG_ERROR, "'%s' command failed.", cmd);
+		zephyr_cli_log_cmd_error(orig_cmd, "failed");
 		return -1;
 	}
 
@@ -353,9 +355,9 @@ int zephyr_wpa_cli_cmd_v(struct wpa_ctrl *ctrl, const char *fmt, ...)
 
 	(void)supp_make_argv(&argc, &argv[0], cmd, MAX_ARGS);
 
+	/* Splitting cmd into argv leaves only the command name in cmd. */
 	wpa_printf(MSG_DEBUG, "Calling wpa_cli: %s, argc: %zu", cmd, argc);
-	for (size_t i = 0; i < argc; i++)
-		wpa_printf(MSG_DEBUG, "argv[%zu]: %s", i, argv[i]);
+	zephyr_cli_log_args(argc, argv);
 
 	return zephyr_wpa_ctrl_zephyr_cmd(ctrl, argc, argv);
 }
@@ -439,9 +441,9 @@ int zephyr_wpa_cli_global_cmd_v(const char *fmt, ...)
 
 	(void)supp_make_argv(&argc, &argv[0], cmd, MAX_ARGS);
 
+	/* Splitting cmd into argv leaves only the command name in cmd. */
 	wpa_printf(MSG_DEBUG, "Calling wpa_cli: %s, argc: %zu", cmd, argc);
-	for (size_t i = 0; i < argc; i++)
-		wpa_printf(MSG_DEBUG, "argv[%zu]: %s", i, argv[i]);
+	zephyr_cli_log_args(argc, argv);
 
 	return zephyr_wpa_global_ctrl_zephyr_cmd(argc, argv);
 }
