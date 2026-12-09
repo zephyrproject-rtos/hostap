@@ -242,6 +242,9 @@ struct zep_wpa_supp_dev_callbk_fns {
 	/* NAN lifecycle notification: a cluster was started or joined. */
 	void (*nan_cluster_join)(struct zep_drv_if_ctx *if_ctx,
 				const u8 *cluster_id, bool new_cluster);
+
+	void (*ext_auth_req)(struct zep_drv_if_ctx *if_ctx,
+			     union wpa_event_data *event);
 };
 
 struct zep_hostapd_dev_callbk_fns
@@ -330,6 +333,8 @@ struct zep_wpa_supp_dev_ops {
 			int offchanok,
 			unsigned int wait_time,
 			int cookie);
+	int (*send_external_auth_status)(void *priv,
+			  struct external_auth *params);
 	int (*get_wiphy)(void *if_priv);
 
 	int (*register_frame)(void *if_priv,
