@@ -282,6 +282,11 @@ struct zep_hostapd_dev_callbk_fns
 			      void *band);
 };
 
+#ifdef CONFIG_WIFI_NM_HOSTAPD_AP
+void hostapd_event_wrapper(void *ctx, enum wpa_event_type event,
+			   union wpa_event_data *data);
+#endif
+
 struct zep_wpa_supp_dev_ops {
 	void *(*init)(void *supp_drv_if_ctx,
 		      const char *iface_name,

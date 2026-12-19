@@ -37,10 +37,23 @@ const struct zep_wpa_supp_dev_ops *get_dev_ops(const struct device *dev)
 	return api->wifi_drv_ops;
 }
 
+static int event_buf_dup(const u8 **dst, const u8 *src, size_t len)
+{
+	*dst = NULL;
+	if (src == NULL || len == 0) {
+		return 0;
+	}
+
+	*dst = os_memdup(src, len);
+
+	return *dst == NULL ? -1 : 0;
+}
+
 #ifdef CONFIG_WIFI_NM_HOSTAPD_AP
 void hostapd_event_wrapper(void *ctx, enum wpa_event_type event, union wpa_event_data *data)
 {
 	struct wpa_supplicant_event_msg msg = { 0 };
+	union wpa_event_data *event_data;
 
 	msg.hostapd = 1;
 	msg.ctx   = ctx;
@@ -52,6 +65,7 @@ void hostapd_event_wrapper(void *ctx, enum wpa_event_type event, union wpa_event
 			return;
 		}
 		os_memcpy(msg.data, data, sizeof(*data));
+		event_data = msg.data;
 		if (event == EVENT_TX_STATUS) {
 			union wpa_event_data *data_tmp = msg.data;
 			const struct ieee80211_hdr *hdr;
@@ -87,9 +101,71 @@ void hostapd_event_wrapper(void *ctx, enum wpa_event_type event, union wpa_event
 				os_memcpy(frame, data->rx_mgmt.frame, data->rx_mgmt.frame_len);
 				data_tmp->rx_mgmt.frame = frame;
 			}
+		} else if (event == EVENT_AUTH) {
+			if (event_buf_dup(&event_data->auth.ies, data->auth.ies,
+					  data->auth.ies_len))
+				goto fail;
+		} else if (event == EVENT_ASSOC) {
+			struct assoc_info *assoc = &event_data->assoc_info;
+
+			/* The queue owns these copies, not the driver's event buffers. */
+			assoc->addr = NULL;
+			assoc->req_ies = NULL;
+			assoc->resp_ies = NULL;
+			assoc->resp_frame = NULL;
+			assoc->beacon_ies = NULL;
+			assoc->beacon_ies_len = 0;
+			if (event_buf_dup(&assoc->addr, data->assoc_info.addr, ETH_ALEN))
+				goto fail;
+			if (event_buf_dup(&assoc->req_ies, data->assoc_info.req_ies,
+					  data->assoc_info.req_ies_len))
+				goto fail;
+			if (event_buf_dup(&assoc->resp_ies, data->assoc_info.resp_ies,
+					  data->assoc_info.resp_ies_len))
+				goto fail;
+			if (event_buf_dup(&assoc->resp_frame, data->assoc_info.resp_frame,
+					  data->assoc_info.resp_frame_len))
+				goto fail;
+		} else if (event == EVENT_DEAUTH) {
+			struct deauth_info *deauth = &event_data->deauth_info;
+
+			deauth->addr = NULL;
+			deauth->ie = NULL;
+			if (event_buf_dup(&deauth->addr, data->deauth_info.addr, ETH_ALEN))
+				goto fail;
+			if (event_buf_dup(&deauth->ie, data->deauth_info.ie,
+					  data->deauth_info.ie_len))
+				goto fail;
+		} else if (event == EVENT_DISASSOC) {
+			struct disassoc_info *disassoc = &event_data->disassoc_info;
+
+			disassoc->addr = NULL;
+			disassoc->ie = NULL;
+			if (event_buf_dup(&disassoc->addr, data->disassoc_info.addr, ETH_ALEN))
+				goto fail;
+			if (event_buf_dup(&disassoc->ie, data->disassoc_info.ie,
+					  data->disassoc_info.ie_len))
+				goto fail;
 		}
 	}
 	zephyr_wifi_send_event(&msg);
+	return;
+
+fail:
+	if (event == EVENT_ASSOC) {
+		os_free((void *)event_data->assoc_info.addr);
+		os_free((void *)event_data->assoc_info.req_ies);
+		os_free((void *)event_data->assoc_info.resp_ies);
+		os_free((void *)event_data->assoc_info.resp_frame);
+	} else if (event == EVENT_DEAUTH) {
+		os_free((void *)event_data->deauth_info.addr);
+		os_free((void *)event_data->deauth_info.ie);
+	} else if (event == EVENT_DISASSOC) {
+		os_free((void *)event_data->disassoc_info.addr);
+		os_free((void *)event_data->disassoc_info.ie);
+	}
+	os_free(msg.data);
+	wpa_printf(MSG_ERROR, "Failed to copy hostapd event: %d", event);
 }
 #endif
 
@@ -231,6 +307,18 @@ void wpa_supplicant_event_wrapper(void *ctx,
 				os_memcpy(resp_frame, data->assoc_info.resp_frame,
 						  data->assoc_info.resp_frame_len);
 				data_tmp->assoc_info.resp_frame = resp_frame;
+			}
+			if (event_buf_dup(&data_tmp->assoc_info.beacon_ies,
+					  data->assoc_info.beacon_ies,
+					  data->assoc_info.beacon_ies_len)) {
+				wpa_printf(MSG_ERROR, "%s: Failed to copy beacon IEs",
+					   __func__);
+				os_free((void *)data_tmp->assoc_info.addr);
+				os_free((void *)data_tmp->assoc_info.req_ies);
+				os_free((void *)data_tmp->assoc_info.resp_ies);
+				os_free((void *)data_tmp->assoc_info.resp_frame);
+				os_free(msg.data);
+				return;
 			}
 		} else if (event == EVENT_ASSOC_REJECT) {
 			union wpa_event_data *data_tmp = msg.data;
