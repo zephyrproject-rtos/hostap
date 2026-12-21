@@ -2367,7 +2367,7 @@ static int wpa_drv_zep_set_supp_port(void *priv,
 
 	iface = net_if_lookup_by_dev(if_ctx->dev_ctx);
 #ifdef CONFIG_WIFI_STA_AUTO_DHCPV4
-	bool was_dormant = iface && net_if_is_dormant(iface);
+	bool was_dormant = net_if_is_dormant(iface);
 #endif
 
 	ret = dev_ops->set_supp_port(if_ctx->dev_priv,
