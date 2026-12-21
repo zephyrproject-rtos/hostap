@@ -205,11 +205,17 @@ int ieee802_11_send_wnmsleep_req(struct wpa_supplicant *wpa_s,
 
 
 static void wnm_sleep_mode_enter_success(struct wpa_supplicant *wpa_s,
+					 struct wnm_sleep_element *wnmsleep_ie,
 					 const u8 *tfsresp_ie_start,
 					 const u8 *tfsresp_ie_end)
 {
-	wpa_drv_wnm_oper(wpa_s, WNM_SLEEP_ENTER_CONFIRM,
-			 wpa_s->bssid, NULL, NULL);
+	u16 intval_len = sizeof(wnmsleep_ie->intval);
+
+	/* Pass the WNM Sleep Interval granted by the AP, in DTIM intervals
+	 * (little endian), from the WNM-Sleep Mode element acted on here.
+	 */
+	wpa_drv_wnm_oper(wpa_s, WNM_SLEEP_ENTER_CONFIRM, wpa_s->bssid,
+			 (u8 *) &wnmsleep_ie->intval, &intval_len);
 	/* remove GTK/IGTK ?? */
 
 	/* set the TFS Resp IE(s) */
@@ -411,7 +417,8 @@ static void ieee802_11_rx_wnmsleep_resp(struct wpa_supplicant *wpa_s,
 			   "frame (action=%d, intval=%d)",
 			   wnmsleep_ie->action_type, wnmsleep_ie->intval);
 		if (wnmsleep_ie->action_type == WNM_SLEEP_MODE_ENTER) {
-			wnm_sleep_mode_enter_success(wpa_s, tfsresp_ie_start,
+			wnm_sleep_mode_enter_success(wpa_s, wnmsleep_ie,
+						     tfsresp_ie_start,
 						     tfsresp_ie_end);
 		} else if (wnmsleep_ie->action_type == WNM_SLEEP_MODE_EXIT) {
 			wnm_sleep_mode_exit_success(wpa_s, frm, key_len_total);
