@@ -2160,6 +2160,16 @@ static int wpa_drv_zep_associate(void *priv,
 			if_ctx->ssid_len = params->ssid_len;
 		}
 
+		/* The same goes for the roaming flags. The driver selects the
+		 * authentication algorithm, so FT is not known here.
+		 */
+		if (!(if_ctx->capa.flags & WPA_DRIVER_FLAGS_SME)) {
+			struct wpa_supplicant *wpa_s = if_ctx->supp_if_ctx;
+
+			if_ctx->roaming = wpa_s->assoc_freq != 0;
+			if_ctx->ft_roaming = false;
+		}
+
 		ret = dev_ops->associate(if_ctx->dev_priv,
 				   params);
 	} else {
