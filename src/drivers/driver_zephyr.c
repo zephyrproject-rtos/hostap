@@ -2160,6 +2160,16 @@ static int wpa_drv_zep_associate(void *priv,
 			if_ctx->ssid_len = params->ssid_len;
 		}
 
+		/* The same goes for the roaming flags. The driver selects the
+		 * authentication algorithm, so FT is not known here.
+		 */
+		if (!(if_ctx->capa.flags & WPA_DRIVER_FLAGS_SME)) {
+			struct wpa_supplicant *wpa_s = if_ctx->supp_if_ctx;
+
+			if_ctx->roaming = wpa_s->assoc_freq != 0;
+			if_ctx->ft_roaming = false;
+		}
+
 		ret = dev_ops->associate(if_ctx->dev_priv,
 				   params);
 	} else {
@@ -2356,26 +2366,36 @@ static int wpa_drv_zep_set_supp_port(void *priv,
 	}
 
 	iface = net_if_lookup_by_dev(if_ctx->dev_ctx);
+#ifdef CONFIG_WIFI_STA_AUTO_DHCPV4
+	bool was_dormant = net_if_is_dormant(iface);
+#endif
 
 	ret = dev_ops->set_supp_port(if_ctx->dev_priv,
 				     authorized,
 				     if_ctx->bssid);
 
-#ifdef CONFIG_WIFI_STA_AUTO_DHCPV4
 	if (authorized) {
-#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_SKIP_DHCP_ON_ROAMING
-		if (if_ctx->ft_roaming == true || if_ctx->roaming == true) {
-			if_ctx->roaming = false;
-			if_ctx->ft_roaming = false;
-		} else {
+#ifdef CONFIG_WIFI_STA_AUTO_DHCPV4
+		bool roaming = if_ctx->roaming || if_ctx->ft_roaming;
+#endif
+
+		if_ctx->roaming = false;
+		if_ctx->ft_roaming = false;
+
+#ifdef CONFIG_WIFI_STA_AUTO_DHCPV4
+		/* The DHCPv4 client follows the interface state and Wi-Fi
+		 * management starts it on connect, so a new connection needs
+		 * nothing here. A roam that did not take the interface down
+		 * raises no IF_UP, so keep restarting the client for it
+		 * unless the lease is kept on roaming.
+		 */
+		if (ret == 0 && iface && roaming && !was_dormant &&
+		    !IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_SKIP_DHCP_ON_ROAMING)) {
 			net_dhcpv4_restart(iface);
 		}
-#else
-		net_dhcpv4_restart(iface);
 #endif
 	}
 
-#endif
 out:
 	return ret;
 }
