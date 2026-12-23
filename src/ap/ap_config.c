@@ -188,6 +188,8 @@ void hostapd_config_defaults_bss(struct hostapd_bss_config *bss)
 	bss->pmksa_caching_privacy = 0;
 	bss->eap_using_authentication_frames = 0;
 #endif /* CONFIG_ENC_ASSOC */
+
+	bss->gas_max_peers = 10;
 }
 
 
@@ -444,8 +446,8 @@ static int hostapd_config_read_wpa_psk(const char *fname,
 			ok = 1;
 		if (!ok) {
 			wpa_printf(MSG_ERROR,
-				   "Invalid PSK '%s' on line %d in '%s'",
-				   pos, line, fname);
+				   "Invalid PSK on line %d in '%s'",
+				   line, fname);
 			os_free(psk);
 			ret = -1;
 			break;

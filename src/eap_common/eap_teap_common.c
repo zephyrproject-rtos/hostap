@@ -556,9 +556,9 @@ int eap_teap_parse_tlv(struct eap_teap_tlv_parse *tlv,
 		tlv->basic_auth_req_len = len;
 		break;
 	case TEAP_TLV_BASIC_PASSWORD_AUTH_RESP:
-		wpa_hexdump_ascii(MSG_MSGDUMP,
-				  "EAP-TEAP: Basic-Password-Auth-Resp TLV",
-				  pos, len);
+		wpa_hexdump_ascii_key(MSG_MSGDUMP,
+				      "EAP-TEAP: Basic-Password-Auth-Resp TLV",
+				      pos, len);
 		if (tlv->basic_auth_resp) {
 			wpa_printf(MSG_INFO,
 				   "EAP-TEAP: More than one Basic-Password-Auth-Resp TLV in the message");

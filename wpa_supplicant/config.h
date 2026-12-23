@@ -2010,6 +2010,8 @@ int wpa_config_get_num_global_field_names(void);
 
 const char * wpa_config_get_global_field_name(unsigned int i, int *no_var);
 
+bool wpa_config_sensitive_global_param(const char *s);
+
 /* Prototypes for backend specific functions from the selected config_*.c */
 
 /**

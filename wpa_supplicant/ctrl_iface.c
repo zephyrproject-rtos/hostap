@@ -506,7 +506,9 @@ static int wpa_supplicant_ctrl_iface_set(struct wpa_supplicant *wpa_s,
 		return -1;
 	*value++ = '\0';
 
-	wpa_printf(MSG_DEBUG, "CTRL_IFACE SET '%s'='%s'", cmd, value);
+	wpa_printf(MSG_DEBUG, "CTRL_IFACE SET '%s'='%s'", cmd,
+		   wpa_config_sensitive_global_param(cmd) ?
+		   "[REMOVED]" : value);
 	if (os_strcasecmp(cmd, "EAPOL::heldPeriod") == 0) {
 		eapol_sm_configure(wpa_s->eapol,
 				   atoi(value), -1, -1, -1);
@@ -6494,6 +6496,12 @@ static int p2p_ctrl_connect(struct wpa_supplicant *wpa_s, char *cmd,
 			wpa_s->global->p2p_init_wpa_s->ifname);
 		wpa_s = wpa_s->global->p2p_init_wpa_s;
 	}
+	if (wpa_s->wpa_state == WPA_INTERFACE_DISABLED ||
+	    wpa_s->global->p2p_disabled) {
+		wpa_dbg(wpa_s, MSG_INFO,
+			"Reject P2P_CONNECT since P2P is not started");
+		return -1;
+	}
 
 	/* <addr> <"pbc" | "pin" | "pair" | PIN> [label|display|keypad|p2ps]
 	 * [persistent|persistent=<network id>]
@@ -6608,7 +6616,10 @@ static int p2p_ctrl_connect(struct wpa_supplicant *wpa_s, char *cmd,
 		}
 	}
 
-	pos2 = os_strstr(pos, "bstrapmethod=");
+	if (pos)
+		pos2 = os_strstr(pos, "bstrapmethod=");
+	else
+		pos2 = NULL;
 	if (pos2) {
 		pos2 += 13;
 		bootstrap = atoi(pos2);
@@ -9269,7 +9280,7 @@ static void wpa_supplicant_ctrl_iface_flush(struct wpa_supplicant *wpa_s)
 	}
 
 	eloop_cancel_timeout(wpas_network_reenabled, wpa_s, NULL);
-	wpa_s->wnmsleep_used = 0;
+	wnm_sleep_mode_clear(wpa_s);
 
 #ifdef CONFIG_SME
 	wpa_s->sme.last_unprot_disconnect.sec = 0;
@@ -13587,6 +13598,55 @@ static int wpas_ctrl_nan_unpause_publish(struct wpa_supplicant *wpa_s,
 #endif /* CONFIG_NAN || CONFIG_NAN_USD */
 
 
+static bool sensitive_command(const char *c)
+{
+	static const char * cmds[] = {
+		WPA_CTRL_RSP,
+		"SET_NETWORK ",
+#ifdef CONFIG_PMKSA_CACHE_EXTERNAL
+		"PMKSA_ADD ",
+#ifdef CONFIG_MESH
+		"MESH_PMKSA_ADD ",
+#endif /* CONFIG_MESH */
+#endif /* CONFIG_PMKSA_CACHE_EXTERNAL */
+		"SET_CRED ",
+#ifdef CONFIG_WPS
+		"WPS_PIN ",
+		"WPS_REG ",
+#ifdef CONFIG_AP
+		"WPS_AP_PIN ",
+#endif /* CONFIG_AP */
+#ifdef CONFIG_WPS_ER
+		"WPS_ER_PIN ",
+		"WPS_ER_CONFIG ",
+#endif /* CONFIG_WPS_ER */
+		"SET wps_nfc_dh_privkey ",
+#endif /* CONFIG_WPS */
+#ifdef CONFIG_DPP
+		"DPP_CONFIGURATOR_ADD ",
+		"DPP_PKEX_ADD ",
+		"DPP_PUSH_BUTTON ",
+#endif /* CONFIG_DPP */
+#ifdef CONFIG_NAN
+		"NAN_SET ",
+		"NAN_PAIR ",
+		"NAN_NDP_REQUEST ",
+		"NAN_NDP_RESPONSE ",
+#endif /* CONFIG_NAN */
+		"SET pcsc_pin ",
+		"SET blob ",
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(cmds); i++) {
+		if (os_strncmp(c, cmds[i], os_strlen(cmds[i])) == 0)
+			return true;
+	}
+
+	return false;
+}
+
+
 char * wpa_supplicant_ctrl_iface_process(struct wpa_supplicant *wpa_s,
 					 char *buf, size_t *resp_len)
 {
@@ -13596,21 +13656,22 @@ char * wpa_supplicant_ctrl_iface_process(struct wpa_supplicant *wpa_s,
 
 	os_memset(reply, 0, reply_size);
 
-	if (os_strncmp(buf, WPA_CTRL_RSP, os_strlen(WPA_CTRL_RSP)) == 0 ||
-	    os_strncmp(buf, "SET_NETWORK ", 12) == 0 ||
-	    os_strncmp(buf, "PMKSA_ADD ", 10) == 0 ||
-	    os_strncmp(buf, "MESH_PMKSA_ADD ", 15) == 0) {
-		if (wpa_debug_show_keys)
+	if (sensitive_command(buf)) {
+		if (wpa_debug_show_keys) {
 			wpa_dbg(wpa_s, MSG_DEBUG,
 				"Control interface command '%s'", buf);
-		else
+		} else {
+			char *pos;
+
+			pos = os_strchr(buf, ' ');
+			if (pos)
+				*pos = '\0';
 			wpa_dbg(wpa_s, MSG_DEBUG,
 				"Control interface command '%s [REMOVED]'",
-				os_strncmp(buf, WPA_CTRL_RSP,
-					   os_strlen(WPA_CTRL_RSP)) == 0 ?
-				WPA_CTRL_RSP :
-				(os_strncmp(buf, "SET_NETWORK ", 12) == 0 ?
-				 "SET_NETWORK" : "key-add"));
+				buf);
+			if (pos)
+				*pos = ' ';
+		}
 	} else if (os_strncmp(buf, "WPS_NFC_TAG_READ", 16) == 0 ||
 		   os_strncmp(buf, "NFC_REPORT_HANDOVER", 19) == 0) {
 		wpa_hexdump_ascii_key(MSG_DEBUG, "RX ctrl_iface",

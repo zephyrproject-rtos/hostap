@@ -2087,10 +2087,22 @@ static void wpas_start_gc(struct wpa_supplicant *wpa_s,
 		}
 		ssid->pmk_valid = true;
 	} else if ((res->akmp & WPA_KEY_MGMT_SAE) && res->sae_password[0]) {
-		ssid->auth_alg = WPA_AUTH_ALG_SAE;
+		/*
+		 * PCC can use SAE with a PCC GO or fall back to PSK with an
+		 * R1 GO. Leave authentication selection to the selected AKM
+		 * when both are advertised.
+		 */
+		if (!(res->akmp & WPA_KEY_MGMT_PSK))
+			ssid->auth_alg = WPA_AUTH_ALG_SAE;
 		ssid->sae_password = os_strdup(res->sae_password);
 		if (!ssid->sae_password)
 			return;
+		if (res->akmp & WPA_KEY_MGMT_PSK) {
+			ssid->passphrase = os_strdup(res->sae_password);
+			if (!ssid->passphrase)
+				return;
+			wpa_config_update_psk(ssid);
+		}
 	}
 
 	if (res->psk_set) {
@@ -2107,7 +2119,12 @@ static void wpas_start_gc(struct wpa_supplicant *wpa_s,
 	if (res->cipher)
 		ssid->pairwise_cipher |= res->cipher;
 	ssid->sae_pwe = SAE_PWE_HASH_TO_ELEMENT;
-	ssid->ieee80211w = MGMT_FRAME_PROTECTION_REQUIRED;
+	/* A PCC GC with PSK fallback may join an R1 GO. */
+	if (wpa_s->p2p_mode == WPA_P2P_MODE_WFD_PCC &&
+	    (res->akmp & WPA_KEY_MGMT_PSK))
+		ssid->ieee80211w = MGMT_FRAME_PROTECTION_OPTIONAL;
+	else
+		ssid->ieee80211w = MGMT_FRAME_PROTECTION_REQUIRED;
 	ssid->disabled = 0;
 	wpa_s->show_group_started = 1;
 	wpa_s->p2p_in_invitation = 1;
@@ -4814,14 +4831,14 @@ int wpas_p2p_get_vht160_center(struct wpa_supplicant *wpa_s,
 
 	/*
 	 * For 160 MHz operation on radar (DFS) channels:
-	 * - Check if DFS operation is allowed.
-	 * - Additionally, when coming up as part of GO negotiation with a peer
-	 *   (i.e., negotiated GO), do not allow upgrading to 160 MHz on radar
-	 *   channels unless assisted_dfs is set. For autonomous GO bring-up,
-	 *   allow as long as p2p_go_allow_dfs permits it.
+	 * - DFS offload permission allows operation directly.
+	 * - Assisted DFS permission is valid only while an assisted-DFS session
+	 *   is active.
 	 */
 	if (ret == RADAR) {
-		if (!wpa_s->p2p_go_allow_dfs && !wpa_s->allow_p2p_assisted_dfs)
+		if (!(wpa_s->p2p_go_allow_dfs ||
+		      (wpa_s->allow_p2p_assisted_dfs &&
+		       wpa_s->assisted_dfs)))
 			return 0;
 
 		/* For negotiated GO and P2P invitation, require assisted DFS */
@@ -5536,6 +5553,7 @@ static void wpas_p2p_send_bootstrap_comeback(void *eloop_ctx, void *timeout_ctx)
 	wpa_printf(MSG_DEBUG, "P2P2: Send bootstrapping comeback PD Request");
 
 	if (wpa_s->p2p_pd_before_go_neg) {
+		wpa_s->p2p_pd_before_go_neg = 0;
 		wpas_p2p_connect(wpa_s, wpa_s->p2p_bootstrap_dev_addr,
 				 wpa_s->p2p_pin, wpa_s->p2p_wps_method,
 				 wpa_s->p2p_persistent_group, 0, 0, 0,
@@ -5605,8 +5623,10 @@ static void wpas_bootstrap_rsp_rx(void *ctx, const u8 *addr,
 		       MAC2STR(addr), status);
 
 #ifdef CONFIG_PASN
-	if (wpa_s->p2p_pd_before_go_neg)
+	if (wpa_s->p2p_pd_before_go_neg) {
+		wpa_s->p2p_pd_before_go_neg = 0;
 		wpas_p2p_initiate_pasn_auth(wpa_s, addr, freq);
+	}
 #endif /* CONFIG_PASN */
 }
 
@@ -10607,8 +10627,9 @@ static struct wpabuf * wpas_p2p_nfc_handover(int ndef, struct wpabuf *wsc,
 
 	wpabuf_free(wsc);
 	wpabuf_free(p2p);
-	wpa_hexdump_buf(MSG_DEBUG,
-			"P2P: Generated NFC connection handover message", ret);
+	wpa_hexdump_buf_key(MSG_DEBUG,
+			    "P2P: Generated NFC connection handover message",
+			    ret);
 
 	if (ndef && ret) {
 		struct wpabuf *tmp;
@@ -10869,7 +10890,7 @@ static int wpas_p2p_nfc_connection_handover(struct wpa_supplicant *wpa_s,
 	os_memset(&params, 0, sizeof(params));
 	params.sel = sel;
 
-	wpa_hexdump_buf(MSG_DEBUG, "P2P: Received NFC tag payload", data);
+	wpa_hexdump_buf_key(MSG_DEBUG, "P2P: Received NFC tag payload", data);
 
 	pos = wpabuf_head(data);
 	end = pos + wpabuf_len(data);
@@ -10906,8 +10927,8 @@ static int wpas_p2p_nfc_connection_handover(struct wpa_supplicant *wpa_s,
 	params.p2p_len = len;
 	pos += len;
 
-	wpa_hexdump(MSG_DEBUG, "P2P: WSC attributes",
-		    params.wsc_attr, params.wsc_len);
+	wpa_hexdump_key(MSG_DEBUG, "P2P: WSC attributes",
+			params.wsc_attr, params.wsc_len);
 	wpa_hexdump(MSG_DEBUG, "P2P: P2P attributes",
 		    params.p2p_attr, params.p2p_len);
 	if (pos < end) {
@@ -11046,10 +11067,10 @@ int wpas_p2p_nfc_report_handover(struct wpa_supplicant *wpa_s, int init,
 
 	wpa_printf(MSG_DEBUG, "NFC: P2P connection handover reported");
 
-	wpa_hexdump_ascii(MSG_DEBUG, "NFC: Req",
-			  wpabuf_head(req), wpabuf_len(req));
-	wpa_hexdump_ascii(MSG_DEBUG, "NFC: Sel",
-			  wpabuf_head(sel), wpabuf_len(sel));
+	wpa_hexdump_ascii_key(MSG_DEBUG, "NFC: Req",
+			      wpabuf_head(req), wpabuf_len(req));
+	wpa_hexdump_ascii_key(MSG_DEBUG, "NFC: Sel",
+			      wpabuf_head(sel), wpabuf_len(sel));
 	if (forced_freq)
 		wpa_printf(MSG_DEBUG, "NFC: Forced freq %d", forced_freq);
 	tmp = ndef_parse_p2p(init ? sel : req);

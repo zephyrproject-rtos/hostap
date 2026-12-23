@@ -648,9 +648,9 @@ static int wpa_config_parse_psk(const struct parse_data *data,
 		else
 			len = os_strlen(value);
 		if (len < 8 || len > 63) {
-			wpa_printf(MSG_ERROR, "Line %d: Invalid passphrase "
-				   "length %lu (expected: 8..63) '%s'.",
-				   line, (unsigned long) len, value);
+			wpa_printf(MSG_ERROR,
+				   "Line %d: Invalid passphrase length %lu (expected: 8..63)",
+				   line, (unsigned long) len);
 			return -1;
 		}
 		wpa_hexdump_ascii_key(MSG_MSGDUMP, "PSK (ASCII passphrase)",
@@ -681,8 +681,7 @@ static int wpa_config_parse_psk(const struct parse_data *data,
 
 	if (hexstr2bin(value, ssid->psk, PMK_LEN) ||
 	    value[PMK_LEN * 2] != '\0') {
-		wpa_printf(MSG_ERROR, "Line %d: Invalid PSK '%s'.",
-			   line, value);
+		wpa_printf(MSG_ERROR, "Line %d: Invalid PSK", line);
 		return -1;
 	}
 
@@ -2087,13 +2086,13 @@ static int wpa_config_parse_wep_key(u8 *key, size_t *len, int line,
 
 	buf = wpa_config_parse_string(value, len);
 	if (buf == NULL) {
-		wpa_printf(MSG_ERROR, "Line %d: Invalid WEP key %d '%s'.",
-			   line, idx, value);
+		wpa_printf(MSG_ERROR, "Line %d: Invalid WEP key %d",
+			   line, idx);
 		return -1;
 	}
 	if (*len > MAX_WEP_KEY_LEN) {
-		wpa_printf(MSG_ERROR, "Line %d: Too long WEP key %d '%s'.",
-			   line, idx, value);
+		wpa_printf(MSG_ERROR, "Line %d: Too long WEP key %d",
+			   line, idx);
 		os_free(buf);
 		return -1;
 	}
@@ -2308,23 +2307,22 @@ static int wpa_config_parse_psk_list(const struct parse_data *data,
 	}
 
 	if (hwaddr_aton(pos, p->addr)) {
-		wpa_printf(MSG_ERROR, "Line %d: Invalid psk_list address '%s'",
-			   line, pos);
+		wpa_printf(MSG_ERROR, "Line %d: Invalid psk_list address",
+			   line);
 		os_free(p);
 		return -1;
 	}
 	pos += 17;
 	if (*pos != '-') {
-		wpa_printf(MSG_ERROR, "Line %d: Invalid psk_list '%s'",
-			   line, pos);
+		wpa_printf(MSG_ERROR, "Line %d: Invalid psk_list", line);
 		os_free(p);
 		return -1;
 	}
 	pos++;
 
 	if (hexstr2bin(pos, p->psk, PMK_LEN) || pos[PMK_LEN * 2] != '\0') {
-		wpa_printf(MSG_ERROR, "Line %d: Invalid psk_list PSK '%s'",
-			   line, pos);
+		wpa_printf(MSG_ERROR, "Line %d: Invalid psk_list PSK",
+			   line);
 		os_free(p);
 		return -1;
 	}
@@ -2396,8 +2394,7 @@ static int wpa_config_parse_mka_cak(const struct parse_data *data,
 	if (len > 2 * MACSEC_CAK_MAX_LEN ||
 	    (len != 2 * 16 && len != 2 * 32) ||
 	    hexstr2bin(value, ssid->mka_cak, len / 2)) {
-		wpa_printf(MSG_ERROR, "Line %d: Invalid MKA-CAK '%s'.",
-			   line, value);
+		wpa_printf(MSG_ERROR, "Line %d: Invalid MKA-CAK", line);
 		return -1;
 	}
 	ssid->mka_cak_len = len / 2;
@@ -2926,7 +2923,7 @@ static const struct parse_data ssid_fields[] = {
 	{ INT_RANGE(fils_dh_group, 0, 65535) },
 #ifdef CONFIG_DPP
 	{ STR(dpp_connector) },
-	{ STR_LEN(dpp_netaccesskey) },
+	{ STR_LEN_KEY(dpp_netaccesskey) },
 	{ INT(dpp_netaccesskey_expiry) },
 	{ STR_LEN(dpp_csign) },
 	{ STR_LEN(dpp_pp_key) },
@@ -4062,8 +4059,7 @@ int wpa_config_set_cred(struct wpa_cred *cred, const char *var,
 	     os_strcmp(var, "roaming_consortium") != 0 &&
 	     os_strcmp(var, "required_roaming_consortium") != 0 &&
 	     has_newline(val))) {
-		wpa_printf(MSG_ERROR, "Line %d: invalid field '%s' string "
-			   "value '%s'.", line, var, value);
+		wpa_printf(MSG_ERROR, "Line %d: invalid field '%s'", line, var);
 		os_free(val);
 		return -1;
 	}
@@ -5162,7 +5158,11 @@ static int wpa_global_config_parse_str(const struct global_parse_data *data,
 
 	os_free(*dst);
 	*dst = tmp;
-	wpa_printf(MSG_DEBUG, "%s='%s'", data->name, *dst);
+	if (wpa_config_sensitive_global_param(data->name) &&
+		!wpa_debug_show_keys)
+		wpa_printf(MSG_DEBUG, "Setting %s", data->name);
+	else
+		wpa_printf(MSG_DEBUG, "Setting %s='%s'", data->name, *dst);
 
 	return 0;
 }
@@ -6038,6 +6038,12 @@ static const struct global_parse_data global_fields[] = {
 #define NUM_GLOBAL_FIELDS ARRAY_SIZE(global_fields)
 
 
+bool wpa_config_sensitive_global_param(const char *s)
+{
+	return os_strcmp(s, "pcsc_pin") == 0;
+}
+
+
 int wpa_config_dump_values(struct wpa_config *config, char *buf, size_t buflen)
 {
 	int result = 0;
@@ -6216,8 +6222,8 @@ int wpa_config_set_identity(struct wpa_dev_ik *identity, const char *var,
 	val = wpa_config_parse_string(value, &len);
 	if (!val) {
 		wpa_printf(MSG_ERROR,
-			   "Line %d: invalid field '%s' string value '%s'.",
-			   line, var, value);
+			   "Line %d: invalid field '%s' string value",
+			   line, var);
 		return -1;
 	}
 

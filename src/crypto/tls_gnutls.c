@@ -730,7 +730,7 @@ static int server_ocsp_status_req(gnutls_session_t session, void *ptr,
 		   "GnuTLS: OCSP status callback - send cached response");
 	resp->data = gnutls_malloc(len);
 	if (!resp->data) {
-		os_free(resp);
+		os_free(cached);
 		return GNUTLS_E_MEMORY_ERROR;
 	}
 

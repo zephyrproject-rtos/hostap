@@ -1414,6 +1414,11 @@ void ieee802_1x_new_station(struct hostapd_data *hapd, struct sta_info *sta)
 			return;
 		}
 		reassoc = 0;
+	} else {
+		hostapd_logger(hapd, sta->addr, HOSTAPD_MODULE_IEEE8021X,
+			       HOSTAPD_LEVEL_DEBUG, "restart authentication");
+		eapol_auth_restart_sm(sta->eapol_sm);
+
 	}
 
 #ifdef CONFIG_WPS
@@ -1578,8 +1583,6 @@ static void ieee802_1x_decapsulate_radius(struct hostapd_data *hapd,
 	hdr = wpabuf_head(eap);
 	switch (hdr->code) {
 	case EAP_CODE_REQUEST:
-		if (eap_type >= 0)
-			sm->eap_type_authsrv = eap_type;
 		os_snprintf(buf, sizeof(buf), "EAP-Request-%s (%d)",
 			    eap_server_get_name(0, eap_type), eap_type);
 		break;

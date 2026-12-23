@@ -1941,8 +1941,14 @@ void eap_peer_finish(struct eap_sm *sm, const struct eap_hdr *hdr, size_t len)
 
 	erp = eap_erp_get_key_nai(sm, nai);
 	if (!erp) {
-		wpa_printf(MSG_DEBUG, "EAP: No matching ERP key found for %s",
-			   nai);
+		char *masked = mask_ctrl_chars(nai);
+
+		if (masked) {
+			wpa_printf(MSG_DEBUG,
+				   "EAP: No matching ERP key found for %s",
+				   masked);
+			os_free(masked);
+		}
 		return;
 	}
 

@@ -706,9 +706,8 @@ static struct nai_realm_eap * nai_realm_find_eap(struct wpa_supplicant *wpa_s,
 	      cred->private_key[0] == '\0') &&
 	     (!cred->key_id || cred->key_id[0] == '\0'))) {
 		wpa_msg(wpa_s, MSG_DEBUG,
-			"nai-realm-find-eap: incomplete cred info: username: %s  password: %s private_key: %s key_id: %s",
+			"nai-realm-find-eap: incomplete cred info: username: %s  private_key: %s key_id: %s",
 			cred->username ? cred->username : "NULL",
-			cred->password ? cred->password : "NULL",
 			cred->private_key ? cred->private_key : "NULL",
 			cred->key_id ? cred->key_id : "NULL");
 		return NULL;

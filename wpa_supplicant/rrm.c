@@ -850,7 +850,7 @@ static int wpas_beacon_rep_add_frame_body(struct bitfield *eids,
 	 * the other and stop once there is no more room in the measurement
 	 * element.
 	 */
-	while (ies_len > 2 && 2U + ies[1] <= ies_len && rem_len > 0) {
+	while (ies_len >= 2 && 2U + ies[1] <= ies_len && rem_len > 0) {
 		if (detail == BEACON_REPORT_DETAIL_ALL_FIELDS_AND_ELEMENTS ||
 		    (eids && bitfield_is_set(eids, ies[0])) ||
 		    (ext_eids && ies[0] == WLAN_EID_EXTENSION && ies[1] &&
@@ -858,8 +858,11 @@ static int wpas_beacon_rep_add_frame_body(struct bitfield *eids,
 			u8 elen = ies[1];
 
 			if (2 + elen > buf + buf_len - pos ||
-			    2 + elen > rem_len)
+			    2 + elen > rem_len) {
+				ies_len -= 2 + ies[1];
+				ies += 2 + ies[1];
 				break;
+			}
 
 			*pos++ = ies[0];
 			*pos++ = elen;
@@ -982,11 +985,28 @@ static int wpas_add_beacon_rep(struct wpa_supplicant *wpa_s,
 
 	do {
 		int ret;
+		const u8 *prev = pos;
+		size_t prev_len = ies_len;
+		size_t prev_wpa_buf_len = *wpa_buf ? wpabuf_len(*wpa_buf) : 0;
 
 		ret = wpas_add_beacon_rep_elem(data, bss, wpa_buf, &rep,
 					       &pos, &ies_len, idx++);
 		if (ret)
 			return ret;
+
+		/* Stop if no more progress can be made in reporting elements */
+		if ((prev >= pos || prev_len >= ies_len) &&
+		    (prev_wpa_buf_len ==
+		     (*wpa_buf ? wpabuf_len(*wpa_buf) : 0))) {
+			wpa_printf(MSG_DEBUG,
+				   "RRM: Could not make progress with beacon report - stop");
+			break;
+		}
+		if (*wpa_buf && wpabuf_len(*wpa_buf) > 2000) {
+			wpa_printf(MSG_DEBUG,
+				   "RRM: Beacon report would not fit in a frame - stop");
+			break;
+		}
 	} while (data->report_detail != BEACON_REPORT_DETAIL_NONE &&
 		 ies_len >= 2);
 

@@ -2777,6 +2777,7 @@ static int sme_sae_auth(struct wpa_supplicant *wpa_s, u16 auth_transaction,
 			return -1;
 		}
 		wpabuf_free(wpa_s->sme.sae_token);
+		wpa_s->sme.sae_token = NULL;
 		token_pos = data + sizeof(le16);
 		token_len = len - sizeof(le16);
 		h2e = wpa_s->sme.sae.h2e;
@@ -5077,6 +5078,10 @@ static void sme_auth_timer(void *eloop_ctx, void *timeout_ctx)
 	struct wpa_supplicant *wpa_s = eloop_ctx;
 	if (wpa_s->wpa_state == WPA_AUTHENTICATING) {
 		wpa_msg(wpa_s, MSG_DEBUG, "SME: Authentication timeout");
+#ifdef CONFIG_SAE
+		wpabuf_free(wpa_s->sme.sae_token);
+		wpa_s->sme.sae_token = NULL;
+#endif /* CONFIG_SAE */
 		sme_deauth(wpa_s, NULL);
 	}
 }

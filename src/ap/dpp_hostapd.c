@@ -311,8 +311,11 @@ static int hostapd_dpp_pkex_done(void *ctx, void *conn,
 
 	os_snprintf(cmd, sizeof(cmd), " peer=%u %s", peer_bi->id,
 		    hapd->dpp_pkex_auth_cmd ? hapd->dpp_pkex_auth_cmd : "");
-	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX (cmd: %s)",
-		   cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX - peer=%u",
+		   peer_bi->id);
+	if (wpa_debug_show_keys && hapd->dpp_pkex_auth_cmd)
+		wpa_printf(MSG_DEBUG, "DPP: dpp_pkex_auth_cmd: %s",
+			   hapd->dpp_pkex_auth_cmd);
 
 	pos = os_strstr(cmd, " own=");
 	if (pos) {
@@ -1162,14 +1165,14 @@ static void hostapd_dpp_handle_config_obj(struct hostapd_data *hapd,
 		wpa_snprintf_hex(hex, sizeof(hex),
 				 (const u8 *) conf->passphrase,
 				 os_strlen(conf->passphrase));
-		wpa_msg(hapd->msg_ctx, MSG_INFO, DPP_EVENT_CONFOBJ_PASS "%s",
-			hex);
+		wpa_msg_ctrl(hapd->msg_ctx, MSG_INFO,
+			     DPP_EVENT_CONFOBJ_PASS "%s", hex);
 	} else if (conf->psk_set) {
 		char hex[PMK_LEN * 2 + 1];
 
 		wpa_snprintf_hex(hex, sizeof(hex), conf->psk, PMK_LEN);
-		wpa_msg(hapd->msg_ctx, MSG_INFO, DPP_EVENT_CONFOBJ_PSK "%s",
-			hex);
+		wpa_msg_ctrl(hapd->msg_ctx, MSG_INFO,
+			     DPP_EVENT_CONFOBJ_PSK "%s", hex);
 	}
 	if (conf->c_sign_key) {
 		char *hex;
@@ -1181,8 +1184,8 @@ static void hostapd_dpp_handle_config_obj(struct hostapd_data *hapd,
 			wpa_snprintf_hex(hex, hexlen,
 					 wpabuf_head(conf->c_sign_key),
 					 wpabuf_len(conf->c_sign_key));
-			wpa_msg(hapd->msg_ctx, MSG_INFO,
-				DPP_EVENT_C_SIGN_KEY "%s", hex);
+			wpa_msg_ctrl(hapd->msg_ctx, MSG_INFO,
+				     DPP_EVENT_C_SIGN_KEY "%s", hex);
 			os_free(hex);
 		}
 	}
@@ -1197,13 +1200,15 @@ static void hostapd_dpp_handle_config_obj(struct hostapd_data *hapd,
 					 wpabuf_head(auth->net_access_key),
 					 wpabuf_len(auth->net_access_key));
 			if (auth->net_access_key_expiry)
-				wpa_msg(hapd->msg_ctx, MSG_INFO,
-					DPP_EVENT_NET_ACCESS_KEY "%s %lu", hex,
-					(unsigned long)
-					auth->net_access_key_expiry);
+				wpa_msg_ctrl(hapd->msg_ctx, MSG_INFO,
+					     DPP_EVENT_NET_ACCESS_KEY "%s %lu",
+					     hex,
+					     (unsigned long)
+					     auth->net_access_key_expiry);
 			else
-				wpa_msg(hapd->msg_ctx, MSG_INFO,
-					DPP_EVENT_NET_ACCESS_KEY "%s", hex);
+				wpa_msg_ctrl(hapd->msg_ctx, MSG_INFO,
+					     DPP_EVENT_NET_ACCESS_KEY "%s",
+					     hex);
 			os_free(hex);
 		}
 	}
@@ -2420,9 +2425,11 @@ hostapd_dpp_rx_pkex_commit_reveal_resp(struct hostapd_data *hapd, const u8 *src,
 	os_snprintf(cmd, sizeof(cmd), " peer=%u %s",
 		    bi->id,
 		    hapd->dpp_pkex_auth_cmd ? hapd->dpp_pkex_auth_cmd : "");
-	wpa_printf(MSG_DEBUG,
-		   "DPP: Start authentication after PKEX with parameters: %s",
-		   cmd);
+	wpa_printf(MSG_DEBUG, "DPP: Start authentication after PKEX - peer=%u",
+		   bi->id);
+	if (wpa_debug_show_keys && hapd->dpp_pkex_auth_cmd)
+		wpa_printf(MSG_DEBUG, "DPP: dpp_pkex_auth_cmd: %s",
+			   hapd->dpp_pkex_auth_cmd);
 	if (hostapd_dpp_auth_init(hapd, cmd) < 0) {
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Authentication initialization failed");
@@ -3128,6 +3135,9 @@ hostapd_dpp_gas_req_handler(struct hostapd_data *hapd, const u8 *sa,
 	if (!auth || (!auth->auth_success && !auth->reconfig_success) ||
 	    !ether_addr_equal(sa, auth->peer_mac_addr)) {
 #ifdef CONFIG_DPP2
+		/* Discard DPP GAS requests if there is no global DPP context */
+		if (!hapd->iface->interfaces || !hapd->iface->interfaces->dpp)
+			return NULL;
 		if (dpp_relay_rx_gas_req(hapd->iface->interfaces->dpp, sa, data,
 				     data_len) == 0) {
 			/* Response will be forwarded once received over TCP */

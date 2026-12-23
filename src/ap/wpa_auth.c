@@ -2012,8 +2012,10 @@ void wpa_receive(struct wpa_authenticator *wpa_auth,
 				wpa_auth_logger(wpa_auth, NULL, LOGGER_DEBUG,
 						"skip new GTK rekey - already in process");
 			else
-				wpa_rekey_gtk(wpa_get_primary_auth(wpa_auth),
-					      NULL);
+				eloop_register_timeout(
+					0, 0, wpa_rekey_gtk,
+					wpa_get_primary_auth(wpa_auth),
+					NULL);
 		}
 	} else {
 		/* Do not allow the same key replay counter to be reused. */
@@ -4151,8 +4153,7 @@ SM_STATE(WPA_PTK, PTKCALCNEGOTIATING)
 	/* Verify RSN Selection element for RSN overriding */
 	if ((wpa_auth->conf.rsn_override_key_mgmt ||
 	     wpa_auth->conf.rsn_override_key_mgmt_2) &&
-	    ((rsn_is_snonce_cookie(sm->SNonce) && !kde.rsn_selection) ||
-	     (!rsn_is_snonce_cookie(sm->SNonce) && kde.rsn_selection) ||
+	    ((!rsn_is_snonce_cookie(sm->SNonce) && kde.rsn_selection) ||
 	     (sm->rsn_selection && !kde.rsn_selection) ||
 	     (!sm->rsn_selection && kde.rsn_selection) ||
 	     (sm->rsn_selection && kde.rsn_selection &&
@@ -6811,9 +6812,13 @@ int wpa_auth_pmksa_add(struct wpa_state_machine *sm, const u8 *pmk,
 		       unsigned int pmk_len,
 		       int session_timeout, struct eapol_state_machine *eapol)
 {
+	struct rsn_pmksa_cache *pmksa;
+
 	if (!sm || sm->wpa != WPA_VERSION_WPA2 ||
 	    sm->wpa_auth->conf.disable_pmksa_caching)
 		return -1;
+
+	pmksa = sm->wpa_auth->pmksa;
 
 #ifdef CONFIG_IEEE80211R_AP
 	if (pmk_len >= 2 * PMK_LEN && wpa_key_mgmt_ft(sm->wpa_key_mgmt) &&
@@ -6832,7 +6837,11 @@ int wpa_auth_pmksa_add(struct wpa_state_machine *sm, const u8 *pmk,
 	}
 
 	wpa_hexdump_key(MSG_DEBUG, "RSN: Cache PMK", pmk, pmk_len);
-	if (pmksa_cache_auth_add(sm->wpa_auth->pmksa, pmk, pmk_len, NULL,
+#ifdef CONFIG_IEEE80211BE
+	if (sm->wpa_auth->is_ml && sm->mld_assoc_link_id >= 0)
+		pmksa = sm->wpa_auth->ml_pmksa;
+#endif /* CONFIG_IEEE80211BE */
+	if (pmksa_cache_auth_add(pmksa, pmk, pmk_len, NULL,
 				 sm->PTK.kck, sm->PTK.kck_len,
 				 wpa_auth_get_aa(sm),
 				 wpa_auth_get_spa(sm), session_timeout,
@@ -6947,7 +6956,14 @@ void wpa_auth_pmksa_remove(struct wpa_authenticator *wpa_auth,
 {
 	struct rsn_pmksa_cache_entry *pmksa;
 
-	if (!wpa_auth || !wpa_auth->pmksa)
+	if (!wpa_auth)
+		return;
+
+#ifdef CONFIG_IEEE80211R_AP
+	wpa_ft_pmk_cache_remove(wpa_auth->ft_pmk_cache, sta_addr);
+#endif /* CONFIG_IEEE80211R_AP */
+
+	if (!wpa_auth->pmksa)
 		return;
 
 	pmksa = pmksa_cache_auth_get(wpa_auth->pmksa, sta_addr, NULL);
@@ -7422,7 +7438,16 @@ int wpa_auth_get_ip_addr(struct wpa_state_machine *sm, u8 *addr)
 int wpa_auth_radius_das_disconnect_pmksa(struct wpa_authenticator *wpa_auth,
 					 struct radius_das_attrs *attr)
 {
-	return pmksa_cache_auth_radius_das_disconnect(wpa_auth->pmksa, attr);
+	bool found = false;
+
+#ifdef CONFIG_IEEE80211R_AP
+	if (wpa_ft_pmk_cache_radius_das_disconnect(wpa_auth->ft_pmk_cache,
+						   attr))
+		found = true;
+#endif /* CONFIG_IEEE80211R_AP */
+	if (pmksa_cache_auth_radius_das_disconnect(wpa_auth->pmksa, attr) == 0)
+		found = true;
+	return found ? 0 : -1;
 }
 
 
@@ -8056,7 +8081,7 @@ u8 * wpa_auth_eid_key_delivery(u8 *eid, size_t max_len,
 	u8 rsc[WPA_KEY_RSC_LEN] = {0}, *gtk;
 	struct wpa_group *gsm = sm->group;
 	u8 hdr[2];
-	u8 *kde, *buf;
+	u8 *kde, *buf, *start = eid, *end = eid + max_len;
 	const u8 *ptr;
 	size_t slice_len;
 	size_t buflen = 1024;
@@ -8115,6 +8140,8 @@ u8 * wpa_auth_eid_key_delivery(u8 *eid, size_t max_len,
 	 * handle fragmentation.
 	 */
 	slice_len = kde_len <= 246 ? kde_len : 246;
+	if (3 + WPA_KEY_RSC_LEN + slice_len > (size_t) (end - eid))
+		goto not_room;
 	/* ElementID(0xff)|Length(1B)|ElementID Extn(1B)|RSC(8B)|KDE list */
 	*eid++ = WLAN_EID_EXTENSION;
 	*eid++ = slice_len + 1 + WPA_KEY_RSC_LEN;
@@ -8130,6 +8157,8 @@ u8 * wpa_auth_eid_key_delivery(u8 *eid, size_t max_len,
 
 	while (kde_len) {
 		slice_len = kde_len <= 255 ? kde_len : 255;
+		if (2 + slice_len > (size_t) (end - eid))
+			goto not_room;
 		*eid++ = WLAN_EID_FRAGMENT;
 		*eid++ = slice_len;
 		os_memcpy(eid, ptr, slice_len);
@@ -8139,8 +8168,14 @@ u8 * wpa_auth_eid_key_delivery(u8 *eid, size_t max_len,
 		kde_len -= slice_len;
 	}
 
+out:
 	bin_clear_free(buf, buflen);
 	return eid;
+not_room:
+	wpa_printf(MSG_ERROR,
+		   "Not enough room for writing Key Delivery element");
+	eid = start;
+	goto out;
 }
 
 

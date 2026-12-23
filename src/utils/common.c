@@ -720,6 +720,26 @@ int has_ctrl_char(const u8 *data, size_t len)
 }
 
 
+char * mask_ctrl_chars(const char *src)
+{
+	char *masked, *c;
+
+	if (!src)
+		return NULL;
+
+	masked = os_strdup(src);
+	if (!masked)
+		return NULL;
+
+	for (c = masked; *c; c++) {
+		if (is_ctrl_char(*c))
+			*c = '_';
+	}
+
+	return masked;
+}
+
+
 int has_newline(const char *str)
 {
 	while (*str) {

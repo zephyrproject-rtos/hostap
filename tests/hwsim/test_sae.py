@@ -2101,6 +2101,73 @@ def test_sae_password_multiple_vlan(dev, apdev):
         if vlanid != passwords[i][1]:
             raise Exception("Unexpected VLANID for dev[%d]: %s" % (i, ev))
 
+def sae_password_multiple_vlan_ap(apdev, passwords):
+    pw = ['%s|vlanid=%d' % (x[0], x[1]) for x in passwords]
+    params = hostapd.wpa3_params(ssid="test-sae", password=pw)
+    params['sae_track_password'] = "10"
+    params['dynamic_vlan'] = '1'
+    return hostapd.add_ap(apdev[0], params)
+
+def sae_sta_vlanid(hapd, addr):
+    ev = hapd.wait_sta(addr=addr)
+    for val in ev.split():
+        if val.startswith("vlanid="):
+            return int(val.split('=')[1])
+    return 0
+
+def test_sae_password_multiple_change(dev, apdev):
+    """SAE with multiple default password entries and STA changing password"""
+    check_sae_capab(dev[0])
+    passwords = [("owner", 1), ("guest", 2)]
+    hapd = sae_password_multiple_vlan_ap(apdev, passwords)
+    addr = dev[0].own_addr()
+
+    for password, vlan in [("owner", 1), ("guest", 2), ("owner", 1)]:
+        dev[0].connect("test-sae", sae_password=password, key_mgmt="SAE",
+                       ieee80211w="2", scan_freq="2412", timeout=20)
+        vlanid = sae_sta_vlanid(hapd, addr)
+        if vlanid != vlan:
+            raise Exception("Unexpected VLAN ID %d with password %s" %
+                            (vlanid, password))
+        dev[0].request("REMOVE_NETWORK all")
+        dev[0].wait_disconnected()
+        dev[0].dump_monitor()
+        hapd.dump_monitor()
+
+def test_sae_password_multiple_wrong_vlan(dev, apdev):
+    """SAE with multiple default password entries and VLAN after wrong password"""
+    check_sae_capab(dev[0])
+    check_sae_capab(dev[1])
+    passwords = [("owner", 1), ("guest", 2)]
+    hapd = sae_password_multiple_vlan_ap(apdev, passwords)
+
+    # Each STA fails with all passwords and then corrects its password
+    # without leaving the AP, so that the AP still has the SAE state of the
+    # failed attempts. One STA moves on to the password that the AP tried
+    # first and the other one to the password that the AP tried last.
+    for i in range(len(passwords)):
+        password, vlan = passwords[i]
+        id = dev[i].connect("test-sae", sae_password="wrong", key_mgmt="SAE",
+                            ieee80211w="2", scan_freq="2412",
+                            wait_connect=False)
+        for j in range(len(passwords)):
+            ev = dev[i].wait_event(["CTRL-EVENT-AUTH-REJECT",
+                                    "CTRL-EVENT-CONNECTED"], timeout=15)
+            if ev is None:
+                raise Exception("Wrong password not rejected")
+            if "CTRL-EVENT-CONNECTED" in ev:
+                raise Exception("Unexpected connection with wrong password")
+
+        dev[i].set_network_quoted(id, "sae_password", password)
+        dev[i].select_network(id)
+        dev[i].wait_connected(timeout=20,
+                              error="No connection with password " + password)
+        vlanid = sae_sta_vlanid(hapd, dev[i].own_addr())
+        if vlanid != vlan:
+            raise Exception("Unexpected VLAN ID %d with password %s" %
+                            (vlanid, password))
+        hapd.dump_monitor()
+
 def test_sae_connect_cmd(dev, apdev):
     """SAE with connect command"""
     wpas = WpaSupplicant(global_iface='/tmp/wpas-wlan5')

@@ -7281,10 +7281,6 @@ def run_dpp_reconfig_connector(dev, apdev, conf_curve=None,
     n_csign = dev[0].get_network(id, "dpp_csign")
     if n_csign.strip('"') != csign:
         raise Exception("csign mismatch: %s %s" % (n_csign, csign))
-    n_net_access_key = dev[0].get_network(id, "dpp_netaccesskey")
-    if n_net_access_key.strip('"') != net_access_key:
-        raise Exception("net_access_key mismatch: %s %s" % (n_net_access_key,
-                                                            net_access_key))
 
     dev[0].request("DISCONNECT")
     dev[0].wait_disconnected()

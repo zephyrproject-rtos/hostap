@@ -908,6 +908,25 @@ static int wpa_auth_pmksa_iter(struct wpa_authenticator *a, void *ctx)
 #endif /* CONFIG_IEEE80211BE */
 
 
+static bool rsn_acceptable_pmksa_akmp(int pmksa_akmp, int assoc_akmp)
+{
+	if (pmksa_akmp == assoc_akmp)
+		return true;
+
+	/* Allow SAE-to-FT-SAE conversion since the PMKSA entry for FT is
+	 * created during SAE exchange which does not yet know whether the PMKSA
+	 * is for FT. */
+	if (pmksa_akmp == WPA_KEY_MGMT_SAE &&
+	    assoc_akmp == WPA_KEY_MGMT_FT_SAE)
+		return true;
+	if (pmksa_akmp == WPA_KEY_MGMT_SAE_EXT_KEY &&
+	    assoc_akmp == WPA_KEY_MGMT_FT_SAE_EXT_KEY)
+		return true;
+
+	return false;
+}
+
+
 enum wpa_validate_result
 wpa_validate_wpa_ie(struct wpa_authenticator *wpa_auth,
 		    struct wpa_state_machine *sm, int freq,
@@ -1387,6 +1406,13 @@ wpa_validate_wpa_ie(struct wpa_authenticator *wpa_auth,
 			pmkid = idata.pmkid;
 			break;
 		}
+	}
+	if (sm->pmksa &&
+	    !rsn_acceptable_pmksa_akmp(sm->pmksa->akmp, sm->wpa_key_mgmt)) {
+		wpa_printf(MSG_DEBUG,
+			   "RSN: AKMP mismatch with the identified PMKSA (0x%x != 0x%x) - do not use PMKSA caching",
+			   sm->pmksa->akmp, sm->wpa_key_mgmt);
+		sm->pmksa = NULL;
 	}
 	if (sm->pmksa && pmkid) {
 		struct vlan_description *vlan;

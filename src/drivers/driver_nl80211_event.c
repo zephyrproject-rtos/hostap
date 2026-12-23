@@ -965,6 +965,19 @@ static void mlme_event_link_removal(struct wpa_driver_nl80211_data *drv,
 	drv->sta_mlo_info.valid_links &= ~removed_links;
 	drv->sta_mlo_info.req_links &= ~removed_links;
 
+	/*
+	 * Set default BSSID to the BSSID of the lowest link ID of remaining
+	 * links when the link used for (re)association is removed.
+	 */
+	if (removed_links & BIT(drv->sta_mlo_info.assoc_link_id)) {
+		for_each_link(drv->sta_mlo_info.valid_links, i) {
+			os_memcpy(drv->bssid, drv->sta_mlo_info.links[i].bssid,
+				  ETH_ALEN);
+			drv->sta_mlo_info.assoc_link_id = i;
+			break;
+		}
+	}
+
 	for (i = 0; i < MAX_NUM_MLD_LINKS; i++) {
 		if (!(removed_links & BIT(i)))
 			continue;
@@ -1856,6 +1869,8 @@ static void mlme_event(struct i802_bss *bss,
 	int link_id = -1;
 	struct i802_link *mld_link = NULL;
 	const struct ieee80211_mgmt *mgmt = NULL;
+	const u8 *a1, *a2;
+	bool foreign_addr;
 
 	if (timed_out && addr) {
 		mlme_timeout_event(drv, cmd, addr);
@@ -1900,7 +1915,8 @@ static void mlme_event(struct i802_bss *bss,
 	 * be addressed to the NAN Network ID or unicast to a forced address
 	 * (e.g., solicited publish replies, follow-ups), allow those, too.
 	 */
-	if (cmd == NL80211_CMD_FRAME && len >= 24) {
+	if (cmd == NL80211_CMD_FRAME &&
+	    len >= 24 + sizeof(mgmt->u.auth.auth_alg)) {
 		u16 fc;
 
 		mgmt = (const struct ieee80211_mgmt *) data;
@@ -1909,13 +1925,25 @@ static void mlme_event(struct i802_bss *bss,
 		auth_type = le_to_host16(mgmt->u.auth.auth_alg);
 	}
 
-	if (cmd == NL80211_CMD_FRAME && stype == WLAN_FC_STYPE_AUTH &&
+	a1 = data + 4;
+	a2 = a1 + ETH_ALEN;
+	foreign_addr = !is_multicast_ether_addr(a1) &&
+		!ether_addr_equal(bss->addr, a1) &&
+		(is_zero_ether_addr(bss->rand_addr) ||
+		 !ether_addr_equal(bss->rand_addr, a1)) &&
+		(!mld_link || !ether_addr_equal(mld_link->addr, a1)) &&
+		!ether_addr_equal(bss->addr, a2) &&
+		(is_zero_ether_addr(bss->prev_addr) ||
+		 !ether_addr_equal(bss->prev_addr, a2));
+
+	if (foreign_addr &&
+	    cmd == NL80211_CMD_FRAME && stype == WLAN_FC_STYPE_AUTH &&
 	    auth_type == WLAN_AUTH_PASN) {
 		wpa_printf(MSG_DEBUG,
 			   "nl80211: %s: Allow PASN frame for foreign address",
 			   bss->ifname);
 #ifdef CONFIG_NAN_USD
-	} else if (cmd == NL80211_CMD_FRAME &&
+	} else if (foreign_addr && cmd == NL80211_CMD_FRAME &&
 		   stype == WLAN_FC_STYPE_ACTION && mgmt &&
 		   len >= offsetof(struct ieee80211_mgmt,
 				   u.action.u.vs_public_action.variable) + 1 &&
@@ -1927,16 +1955,7 @@ static void mlme_event(struct i802_bss *bss,
 		wpa_printf(MSG_DEBUG, "nl80211: %s: Allow NAN USD frame",
 			   bss->ifname);
 #endif /* CONFIG_NAN_USD */
-	} else if (cmd != NL80211_CMD_FRAME_TX_STATUS  &&
-		   !(data[4] & 0x01) &&
-		   !ether_addr_equal(bss->addr, data + 4) &&
-		   (is_zero_ether_addr(bss->rand_addr) ||
-		    !ether_addr_equal(bss->rand_addr, data + 4)) &&
-		   !ether_addr_equal(bss->addr, data + 4 + ETH_ALEN) &&
-		   (is_zero_ether_addr(drv->first_bss->prev_addr) ||
-		    !ether_addr_equal(bss->prev_addr, data + 4 + ETH_ALEN)) &&
-		   (!mld_link ||
-		    !ether_addr_equal(mld_link->addr, data + 4))) {
+	} else if (foreign_addr && cmd != NL80211_CMD_FRAME_TX_STATUS) {
 		wpa_printf(MSG_MSGDUMP, "nl80211: %s: Ignore MLME frame event "
 			   "for foreign address", bss->ifname);
 		return;
@@ -2579,7 +2598,7 @@ static void nl80211_pmksa_candidate_event(struct wpa_driver_nl80211_data *drv,
 }
 
 
-static void nl80211_client_probe_event(struct wpa_driver_nl80211_data *drv,
+static void nl80211_client_probe_event(struct i802_bss *bss,
 				       struct nlattr **tb)
 {
 	union wpa_event_data data;
@@ -2600,7 +2619,7 @@ static void nl80211_client_probe_event(struct wpa_driver_nl80211_data *drv,
 
 	os_memset(&data, 0, sizeof(data));
 	os_memcpy(data.client_poll.addr, addr, ETH_ALEN);
-	wpa_supplicant_event(drv->ctx, EVENT_DRIVER_CLIENT_POLL_OK, &data);
+	wpa_supplicant_event(bss->ctx, EVENT_DRIVER_CLIENT_POLL_OK, &data);
 }
 
 
@@ -2668,7 +2687,7 @@ static void nl80211_stop_ap(struct i802_bss *bss, struct nlattr **tb)
 		ctx = mld_link->ctx;
 
 		/* Bring down the active link */
-		nl80211_update_active_links(bss, link_id);
+		nl80211_update_active_links(bss, link_id, false);
 	}
 
 	wpa_supplicant_event(ctx, EVENT_INTERFACE_UNAVAILABLE, NULL);
@@ -2852,6 +2871,21 @@ static void nl80211_radar_event(struct i802_bss *bss, struct nlattr **tb)
 
 	if (hit)
 		return;
+
+	/* NOP_FINISHED and PRE_CAC_EXPIRED change the DFS state of a channel
+	 * of the wiphy and come without an interface. A BSS that is not
+	 * beaconing, e.g., while it restarts and runs ACS, has no frequency to
+	 * match, but its interface still keeps the state of that channel.
+	 * Losing the event leaves the channel available there after the
+	 * kernel expired its CAC, so a later start on it skips CAC and the
+	 * kernel refuses the channel. The handlers ignore a frequency outside
+	 * the interface's own range. */
+	if (event_type == NL80211_RADAR_NOP_FINISHED ||
+	    event_type == NL80211_RADAR_PRE_CAC_EXPIRED) {
+		data.dfs_event.link_id = NL80211_DRV_LINK_ID_NA;
+		nl80211_process_radar_event(drv->first_bss, &data, event_type);
+		return;
+	}
 
 	wpa_printf(MSG_DEBUG, "nl80211: DFS event on unknown freq on %s",
 		   bss->ifname);
@@ -3765,7 +3799,7 @@ static void nl80211_vendor_event_brcm(struct wpa_driver_nl80211_data *drv,
 	case BRCM_VENDOR_EVENT_PRIV_STR:
 	case BRCM_VENDOR_EVENT_HANGED:
 		/* Dump the event on to the console */
-		wpa_msg(NULL, MSG_INFO, "%s", data);
+		wpa_msg(NULL, MSG_INFO, "%s", data ? (char *) data : "");
 		break;
 	case BRCM_VENDOR_EVENT_ACS:
 		brcm_nl80211_acs_select_ch(drv, data, len);
@@ -3805,7 +3839,7 @@ static void nl80211_vendor_event(struct i802_bss *bss, struct nlattr **tb)
 	if (tb[NL80211_ATTR_VENDOR_DATA]) {
 		data = nla_data(tb[NL80211_ATTR_VENDOR_DATA]);
 		len = nla_len(tb[NL80211_ATTR_VENDOR_DATA]);
-		wpa_hexdump(MSG_MSGDUMP, "nl80211: Vendor data", data, len);
+		wpa_hexdump_key(MSG_MSGDUMP, "nl80211: Vendor data", data, len);
 	}
 
 	wiphy_idx = nl80211_get_wiphy_index(drv->first_bss);
@@ -4823,6 +4857,28 @@ process_incumbt_intf_event:
 }
 
 
+static void nl80211_start_ap(struct i802_bss *bss, struct nlattr **tb)
+{
+	int link_id;
+
+	if (!tb[NL80211_ATTR_MLO_LINK_ID])
+		return;
+
+	link_id = nla_get_u8(tb[NL80211_ATTR_MLO_LINK_ID]);
+	if (!nl80211_link_valid(bss->valid_links, link_id)) {
+		wpa_printf(MSG_DEBUG,
+			   "nl80211: Ignoring START_AP event for invalid link ID %d (valid: 0x%04x)",
+			   link_id, bss->valid_links);
+		return;
+	}
+
+	wpa_printf(MSG_DEBUG, "nl80211: START_AP event on link %d", link_id);
+
+	/* Update the active link */
+	nl80211_update_active_links(bss, link_id, true);
+}
+
+
 static void do_process_drv_event(struct i802_bss *bss, int cmd,
 				 struct nlattr **tb)
 {
@@ -5029,7 +5085,7 @@ static void do_process_drv_event(struct i802_bss *bss, int cmd,
 		nl80211_pmksa_candidate_event(drv, tb);
 		break;
 	case NL80211_CMD_PROBE_CLIENT:
-		nl80211_client_probe_event(drv, tb);
+		nl80211_client_probe_event(bss, tb);
 		break;
 	case NL80211_CMD_TDLS_OPER:
 		nl80211_tdls_oper_event(drv, tb);
@@ -5128,6 +5184,9 @@ static void do_process_drv_event(struct i802_bss *bss, int cmd,
 		nl80211_peer_measurement_complete_event(bss, tb);
 		break;
 #endif /* CONFIG_PR */
+	case NL80211_CMD_START_AP:
+		nl80211_start_ap(bss, tb);
+		break;
 	default:
 		wpa_dbg(drv->ctx, MSG_DEBUG, "nl80211: Ignored unknown event "
 			"(cmd=%d)", cmd);
