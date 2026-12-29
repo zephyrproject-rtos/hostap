@@ -294,6 +294,16 @@ struct zep_wpa_supp_dev_ops {
 	int (*sched_scan)(void *if_priv,
 			  struct wpa_driver_scan_params *params);
 	int (*stop_sched_scan)(void *if_priv);
+	/**
+	 * deauthenticate - Disconnect a station, or give up on a connection
+	 *
+	 * In station mode the link is lost, also when the station was only
+	 * connecting. The driver shall make the interface dormant with
+	 * net_if_dormant_on(), as for a link that is lost in any other way.
+	 * The interface then stays dormant until set_supp_port() authorizes
+	 * the port of the next connection. The DHCPv4 client follows that and
+	 * asks for its address again.
+	 */
 	int (*deauthenticate)(void *if_priv,
 			      const char *addr,
 			      unsigned short reason_code);
@@ -313,6 +323,22 @@ struct zep_wpa_supp_dev_ops {
 		       const unsigned char *key,
 		       size_t key_len,
 		       enum key_flag key_flag);
+	/**
+	 * set_supp_port - Open or close the port of a station
+	 *
+	 * Called with authorized set once the connection is usable, after the
+	 * keys are installed, for open networks as well. The driver shall then
+	 * end the dormancy of the interface with net_if_dormant_off(). Until
+	 * then EAPOL frames can be sent, because dormancy does not block them.
+	 *
+	 * Called with authorized cleared when the link is lost, but also in
+	 * every roam. A roam is not a disconnect, so the driver may drop data
+	 * frames, but shall not make the interface dormant for this alone.
+	 * Otherwise the DHCPv4 client asks for its address again, even with
+	 * CONFIG_WIFI_NM_WPA_SUPPLICANT_SKIP_DHCP_ON_ROAMING enabled.
+	 *
+	 * Drivers shall not start or restart the DHCPv4 client here.
+	 */
 	int (*set_supp_port)(void *if_priv,
 			     int authorized,
 			     char *bssid);
